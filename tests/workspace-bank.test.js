@@ -7,7 +7,7 @@ import { defaultPlanning } from '../src/planning.js';
 import { saveSalesProject, setForecastExpenseAllocation } from '../src/sales-organization.js';
 import { salesProjectRecords } from '../src/sales-project-records.js';
 import {
-  addManualBankMovement, applyBankMatch, bankMovements, bankTargets, importBankFile, NEW_BANK_EXPENSE_TARGET, targetMatchesBankMovement,
+  addManualBankMovement, applyBankMatch, bankImportColumns, bankMovements, bankTargets, importBankFile, NEW_BANK_EXPENSE_TARGET, targetMatchesBankMovement,
 } from '../src/workspace-bank.js';
 import { bankForecastActuals, bankReconciliationErrors, pruneBankMatches } from '../src/workspace-bank-state.js';
 
@@ -57,6 +57,39 @@ test('independent uploads cannot replay the same bank row after another session 
   const settledFirst = applyBankMatch(settledSecond.state, reimported.session, firstRow.id, 'invoice:invoice', options);
   assert.equal(settledFirst.error, undefined);
   assert.equal(settledFirst.state.payments.length, 2);
+});
+
+test('mapped extracts deduplicate movements already linked in another CSV format', () => {
+  const first = importBankFile(emptySession(), 'Fecha;Concepto;Importe\n20/11/2026;Felpudos;20', options);
+  const [receipt] = bankMovements(first.session);
+  const settled = applyBankMatch(state(), first.session, receipt.id, 'invoice:invoice', options);
+  assert.equal(settled.error, undefined);
+  const csv = 'DATE POSTED,MEMO,OUT,IN,DIVISA\r\n11/20/2026,  FELPUDOS ,,20,EUR\r\n11/21/2026,"Compra, tienda",35.50,,EUR';
+  const { columns, mapping: inferred } = bankImportColumns(csv);
+  assert.deepEqual(columns, ['DATE POSTED', 'MEMO', 'OUT', 'IN', 'DIVISA']);
+  assert.equal(inferred.label, 1);
+  assert.equal(inferred.currency, 4);
+  const mapping = { ...inferred, date: 0, debit: 2, credit: 3, dateOrder: 'mdy' };
+  const persisted = settled.state.bankReconciliation;
+  const result = importBankFile(emptySession(), csv, { ...options, persisted, mapping });
+  assert.equal(result.duplicates, 1);
+  assert.deepEqual(bankMovements(result.session).map(({ date, label, amount }) => ({ date, label, amount })),
+    [{ date: '2026-11-21', label: 'Compra, tienda', amount: -35.50 }]);
+  const repeat = importBankFile(emptySession(), csv, { ...options, persisted: { movements: [...persisted.movements, ...result.session.movements] }, mapping });
+  assert.equal(repeat.duplicates, 2);
+  assert.equal(repeat.added, 0);
+  assert.equal(persisted.movements[0].link.paymentId, settled.state.payments[0].id);
+});
+
+test('accepts split charges and receipts and refuses ambiguous columns or amounts', () => {
+  const csv = 'sep=;\r\nFecha;Concepto;Cargos;Abonos;Moneda\r\n20/11/2026;Proveedor;25,70;0;EUR\r\n19/11/2026;Cliente;;20;EUR';
+  assert.deepEqual(bankMovements(importBankFile(emptySession(), csv, options).session).map(row => row.amount), [-25.70, 20]);
+  const ambiguous = importBankFile(emptySession(), csv, { ...options, mapping: { debit: 3 } });
+  assert.match(ambiguous.error, /distinta/);
+  const invalid = importBankFile(emptySession(), csv.replace('25,70;0', '25,70;30'), options);
+  assert.match(invalid.error, /abono o un cargo/);
+  const currencies = importBankFile(emptySession(), csv.replace('EUR', 'GBP'), options);
+  assert.match(currencies.error, /euros/);
 });
 
 test('receipt reuses exact historical evidence once and a later partial reduces the open invoice', () => {

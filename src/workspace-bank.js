@@ -15,9 +15,11 @@ export const NEW_BANK_EXPENSE_TARGET = 'new-expense';
 const MAX_FILE_ROWS = 2000;
 const MAX_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
 const HEADER_ALIASES = {
-  date: ['fecha operacion', 'fecha de operacion', 'fecha movimiento', 'fecha de movimiento', 'fecha', 'date', 'fecha valor'],
-  label: ['concepto', 'descripcion', 'detalle', 'movimiento', 'description'],
-  amount: ['importe', 'importe eur', 'importe en euros', 'cantidad', 'amount'],
+  date: ['fecha operacion', 'fecha de operacion', 'fecha movimiento', 'fecha de movimiento', 'fecha', 'date', 'booking date', 'transaction date', 'fecha valor'],
+  label: ['concepto', 'descripcion', 'detalle', 'movimiento', 'description', 'memo', 'details', 'transaction description'],
+  amount: ['importe', 'importe eur', 'importe en euros', 'cantidad', 'amount', 'transaction amount'],
+  debit: ['cargo', 'cargos', 'debe', 'debito', 'salida', 'salidas', 'importe cargo', 'debit', 'debit amount', 'withdrawal'],
+  credit: ['abono', 'abonos', 'haber', 'credito', 'entrada', 'entradas', 'importe abono', 'credit', 'credit amount', 'deposit'],
   currency: ['moneda', 'divisa', 'currency'],
 };
 
@@ -74,47 +76,93 @@ function parseRows(source, separator) {
   return rows;
 }
 
-function bankDate(value) {
+function bankDate(value, dateOrder) {
   const raw = String(value ?? '').trim(), parts = raw.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  return parts ? [parts[3], parts[2].padStart(2, '0'), parts[1].padStart(2, '0')].join('-') : raw;
+  if (!parts || dateOrder === 'iso') return raw;
+  const [day, month] = dateOrder === 'mdy' ? [parts[2], parts[1]] : [parts[1], parts[2]];
+  return [parts[3], month.padStart(2, '0'), day.padStart(2, '0')].join('-');
 }
 
 function bankAmount(value) {
-  const raw = String(value ?? '').trim().replace(/\s*(EUR|€)$/i, '');
+  const raw = String(value ?? '').trim().replace(/\s*(EUR|€)$/i, '').replace(/^−/, '-')
+    .replace(/^\((.+)\)$/, '-$1').replace(/^(?:EUR|€)\s*/i, '').replace(/(?<=\d)[\u00a0\u202f ](?=\d{3}(?:\D|$))/g, '');
   const decimal = /^[+-]?\d+(?:[.,]\d{1,2})?$/.test(raw);
   const europeanGrouped = /^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw);
   const englishGrouped = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(raw);
-  if (!decimal && !europeanGrouped && !englishGrouped) return 0n;
+  if (!decimal && !europeanGrouped && !englishGrouped) return null;
   const normalized = europeanGrouped ? raw.replaceAll('.', '') : englishGrouped ? raw.replaceAll(',', '') : raw;
   const amount = cents(normalized.replace(',', '.'));
-  return -MAX_CENTS <= amount && amount <= MAX_CENTS ? amount : 0n;
+  return -MAX_CENTS <= amount && amount <= MAX_CENTS ? amount : null;
 }
 
-function readMovement({ date: dateInput, label: labelInput, amount: amountInput }, today) {
-  const date = bankDate(dateInput), label = movementLabel(labelInput), amount = bankAmount(amountInput);
+function readMovement({ date: dateInput, label: labelInput, amount: amountInput }, today, dateOrder = 'dmy') {
+  const date = bankDate(dateInput, dateOrder), label = movementLabel(labelInput);
+  const amount = typeof amountInput === 'bigint' ? amountInput : bankAmount(amountInput);
   if (!validDate(date) || date > today) throw new Error('Indica la fecha real del movimiento, sin fechas futuras.');
   if (!label || Array.from(label).length > 240) throw new Error('Indica un concepto de hasta 240 caracteres.');
-  if (amount === 0n) throw new Error('Indica un importe con signo, distinto de cero y de hasta dos decimales.');
+  if (amount === null || amount === 0n) throw new Error('Indica un importe con signo, distinto de cero y de hasta dos decimales.');
   const cash = euros(amount);
   if (cents(cash) !== amount) throw new Error('El importe supera la precisión permitida.');
   return { date, label, amount: cash };
 }
 
-function parseBankStatement(text, today) {
+function statementRows(text) {
   if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_BANK_STATEMENT_BYTES) throw new Error('El extracto admite archivos de hasta 1 MB.');
-  const source = text.trimStart(), header = source.split(/\r?\n/, 1)[0];
-  const rows = parseRows(source, header.includes(';') ? ';' : header.includes('\t') ? '\t' : ',');
-  const names = rows.shift()?.map(headerName) ?? [];
-  const columns = Object.fromEntries(Object.entries(HEADER_ALIASES).map(([field, aliases]) =>
+  const source = text.trimStart();
+  const declaration = source.match(/^sep=([;,\t])\r?\n/i);
+  const content = declaration ? source.slice(declaration[0].length) : source;
+  const header = content.split(/[\r\n]/, 1)[0].replace(/"(?:[^"]|"")*"/g, '');
+  const separators = [';', '\t', ','];
+  const separator = declaration?.[1] || separators.reduce((best, candidate) =>
+    header.split(candidate).length > header.split(best).length ? candidate : best);
+  const rows = parseRows(content, separator);
+  const columns = rows.shift()?.map(value => value.trim()) ?? [];
+  if (columns.length < 2) throw new Error('El archivo debe ser un CSV con encabezados en la primera fila.');
+  if (!rows.length) throw new Error('El extracto no contiene movimientos.');
+  return { columns, rows };
+}
+
+function detectedMapping(columns) {
+  const names = columns.map(headerName);
+  const mapping = Object.fromEntries(Object.entries(HEADER_ALIASES).map(([field, aliases]) =>
     [field, aliases.map(name => names.indexOf(name)).find(index => index !== -1) ?? -1]));
-  if ([columns.date, columns.label, columns.amount].includes(-1)) throw new Error('Incluye las columnas Fecha, Concepto e Importe en el CSV.');
-  if (!rows.length) throw new Error('El extracto está vacío.');
+  return { ...mapping, dateOrder: 'dmy' };
+}
+
+export function bankImportColumns(text) {
+  const { columns } = statementRows(text);
+  return { columns, mapping: detectedMapping(columns) };
+}
+
+function splitMovementAmount(row, { debit, credit }) {
+  const debitValue = row[debit]?.trim(), creditValue = row[credit]?.trim();
+  const outgoing = debitValue ? bankAmount(debitValue) : 0n;
+  const incoming = creditValue ? bankAmount(creditValue) : 0n;
+  if (outgoing === null || incoming === null || incoming < 0n || (outgoing !== 0n && incoming !== 0n)) {
+    throw new Error('Indica un abono o un cargo válido por fila.');
+  }
+  return outgoing > 0n ? -outgoing : outgoing + incoming;
+}
+
+function parseBankStatement(text, today, mapping) {
+  const { columns, rows } = statementRows(text);
+  const fields = { ...detectedMapping(columns), ...mapping };
+  const signed = fields.amount !== -1;
+  const selected = [fields.date, fields.label, ...(signed ? [fields.amount] : [fields.debit, fields.credit]), fields.currency];
+  if (selected.some(index => !Number.isInteger(index) || index < -1 || index >= columns.length) ||
+      fields.date < 0 || fields.label < 0 || (!signed && fields.debit < 0 && fields.credit < 0)) {
+    throw new Error('Selecciona las columnas de fecha, concepto e importe o cargo y abono.');
+  }
+  const indices = selected.filter(index => index !== -1);
+  if (new Set(indices).size !== indices.length) throw new Error('Selecciona una columna distinta para cada dato.');
+  if (!['dmy', 'mdy', 'iso'].includes(fields.dateOrder)) throw new Error('Selecciona el formato de fecha del extracto.');
   return rows.map((row, index) => {
     try {
-      if (row.length !== names.length) throw new Error('El número de columnas es incorrecto.');
-      const currency = row[columns.currency]?.trim().toUpperCase();
+      if (row.length !== columns.length) throw new Error('El número de columnas es incorrecto.');
+      const currency = row[fields.currency]?.trim().toUpperCase();
       if (currency && !['EUR', '€'].includes(currency)) throw new Error('Solo se admiten movimientos en euros.');
-      return readMovement({ date: row[columns.date], label: row[columns.label], amount: row[columns.amount] }, today);
+      return readMovement({ date: row[fields.date], label: row[fields.label],
+        amount: signed ? row[fields.amount] : splitMovementAmount(row, fields) }, today, fields.dateOrder);
     } catch (error) {
       throw new Error('Movimiento ' + (index + 1) + '. ' + error.message);
     }
@@ -125,9 +173,9 @@ function knownRows(session, persisted) {
   return [...new Map([...bankMovements(persisted), ...bankMovements(session)].map(row => [row.id, row])).values()];
 }
 
-export function importBankFile(session, text, { today = todayISO(), persisted } = {}) {
+export function importBankFile(session, text, { today = todayISO(), persisted, mapping } = {}) {
   try {
-    const rows = parseBankStatement(text, today), known = knownRows(session, persisted);
+    const rows = parseBankStatement(text, today, mapping), known = knownRows(session, persisted);
     const knownById = new Map(known.map(row => [row.id, movementKey(row)]));
     const occurrences = new Map(), incomingIds = new Set();
     const incoming = rows.map(row => {

@@ -3,7 +3,7 @@ import { expenseCategories } from './expense-allocation.js';
 import { icon } from './icons.js';
 import { salesOrganization } from './sales-organization.js';
 import {
-  addManualBankMovement, applyBankMatch, bankMovements, bankTargets, importBankFile, MAX_BANK_STATEMENT_BYTES,
+  addManualBankMovement, applyBankMatch, bankImportColumns, bankMovements, bankTargets, importBankFile, MAX_BANK_STATEMENT_BYTES,
   NEW_BANK_EXPENSE_TARGET, targetMatchesBankMovement,
 } from './workspace-bank.js';
 
@@ -54,9 +54,16 @@ export function workspaceBankPage(state, bankSession, { today = todayISO(), date
   return `<div class="workspace-bank" data-workspace-bank data-bank-today="${esc(today)}">
     <div class="page-heading workspace-bank-heading"><div><h1>Conciliación bancaria</h1><p>Vincula los cobros y pagos del banco con tus facturas y gastos.</p></div><button type="button" class="button secondary" data-nav="treasury">Ver tesorería ${icon('arrow')}</button></div>
     <section class="card workspace-bank-import" aria-labelledby="workspace-bank-import-title">
-      <div class="card-header"><div><h2 id="workspace-bank-import-title">Añadir movimientos</h2><p>Usa un CSV con fecha, concepto e importe. Indica los pagos con un importe negativo.</p></div></div>
+      <div class="card-header"><div><h2 id="workspace-bank-import-title">Añadir movimientos</h2><p>Sube un CSV y revisa cómo se leen sus columnas antes de guardar.</p></div>
+        <a class="button secondary" href="./plantilla-extracto.csv" download>${icon('download')} Descargar plantilla</a></div>
       <form class="workspace-bank-form" data-bank-import><label class="field"><span>Extracto bancario (CSV)</span><input type="file" name="statement" accept=".csv,text/csv,text/plain" required></label>
-        <button type="submit" class="button primary">${icon('upload')} Importar CSV</button></form>
+        <button type="submit" class="button primary">${icon('upload')} Revisar CSV</button></form>
+      <details class="workspace-bank-manual workspace-bank-format"><summary>Formato del extracto</summary>
+        <p>Usa los encabezados <strong>Fecha, Concepto e Importe</strong>. Pon las entradas en positivo y las salidas en negativo. También puedes asignar columnas separadas para cargos y abonos. La moneda es EUR.</p>
+        <pre>Fecha;Concepto;Importe;Moneda
+2026-01-15;Cobro de cliente;1250,00;EUR
+2026-01-16;Pago de proveedor;-35,50;EUR</pre>
+        <p>Los movimientos ya importados, incluidos los conciliados, se identifican por fecha, concepto e importe.</p></details>
       <details class="workspace-bank-manual"><summary>Añadir movimiento manual</summary>
         <form class="workspace-bank-form" data-bank-manual><label class="field workspace-bank-concept"><span>Concepto</span><input name="label" maxlength="240" required></label>
           <label class="field"><span>Fecha del banco</span><input name="date" type="date" value="${esc(today)}" max="${esc(today)}" required></label>
@@ -70,7 +77,8 @@ export function workspaceBankPage(state, bankSession, { today = todayISO(), date
     <section class="card workspace-bank-movements" aria-labelledby="workspace-bank-linked-title"><div class="card-header"><div><h2 id="workspace-bank-linked-title">Conciliados</h2></div><span class="count-chip">${linked.length}</span></div>
       ${movementTable(linked, {dateLabel, linked: true})}
     </section>
-    <dialog class="workspace-bank-dialog" aria-labelledby="workspace-bank-match-title"></dialog>
+    <dialog class="workspace-bank-dialog" data-bank-match-dialog aria-labelledby="workspace-bank-match-title"></dialog>
+    <dialog class="workspace-bank-dialog workspace-bank-import-dialog" data-bank-import-dialog aria-labelledby="workspace-bank-review-title"></dialog>
   </div>`;
 }
 
@@ -138,26 +146,70 @@ function selectedNote(movement, target) {
     : `Se registrará ${money(Math.abs(movement.amount))} con la fecha del banco.`;
 }
 
-function importMessage(result) {
-  const parts = [result.added === 1 ? '1 movimiento añadido' : `${result.added} movimientos añadidos`];
+function importMessage(result, preview = false) {
+  const action = preview ? 'nuevo' : 'añadido';
+  const parts = [result.added === 1 ? `1 movimiento ${action}` : `${result.added} movimientos ${action}s`];
   if (result.duplicates) parts.push(result.duplicates === 1 ? '1 duplicado' : `${result.duplicates} duplicados`);
   if (result.rejected) parts.push(result.rejected === 1 ? '1 fila sin importar' : `${result.rejected} filas sin importar`);
   return `${parts.join(' · ')}.`;
+}
+
+function columnSelect(columns, name, label, selected) {
+  const options = [['-1', 'Sin asignar'], ...columns.map((column, index) => [String(index), column || `Columna ${index + 1}`])];
+  return `<label class="field"><span>${label}</span><select name="${name}" data-native-control>
+    ${options.map(([value, name]) => `<option value="${value}"${Number(value) === selected ? ' selected' : ''}>${esc(name)}</option>`).join('')}
+  </select></label>`;
+}
+
+function importReviewForm(fileName, { columns, mapping }) {
+  const split = mapping.amount < 0 && (mapping.debit >= 0 || mapping.credit >= 0);
+  return `<form data-bank-import-review>
+    <header class="workspace-bank-dialog-header"><h2 id="workspace-bank-review-title">Revisar extracto</h2><button class="icon-btn" type="button" data-import-close aria-label="Cerrar revisión">${icon('close')}</button></header>
+    <div class="workspace-bank-import-review"><p>${esc(fileName)}</p>
+      <div class="workspace-bank-columns">
+        ${columnSelect(columns, 'date', 'Fecha', mapping.date)}
+        ${columnSelect(columns, 'label', 'Concepto', mapping.label)}
+        <label class="field"><span>Cómo vienen los importes</span><select name="amountMode" data-native-control>
+          <option value="signed">Una columna con signo</option><option value="split"${split ? ' selected' : ''}>Cargo y abono por separado</option></select></label>
+        ${columnSelect(columns, 'amount', 'Importe', mapping.amount)}
+        ${columnSelect(columns, 'debit', 'Cargo / salida', mapping.debit)}
+        ${columnSelect(columns, 'credit', 'Abono / entrada', mapping.credit)}
+        ${columnSelect(columns, 'currency', 'Moneda (opcional)', mapping.currency)}
+        <label class="field"><span>Formato de fecha</span><select name="dateOrder" data-native-control>
+          <option value="dmy">Día, mes, año o ISO</option><option value="mdy">Mes, día, año o ISO</option><option value="iso">Año-mes-día (ISO)</option></select></label>
+      </div>
+      <p class="workspace-bank-import-status" data-import-status role="status"></p><ul class="workspace-bank-import-sample" data-import-sample></ul>
+    </div>
+    <footer class="workspace-bank-dialog-footer"><button type="button" class="button secondary" data-import-close>Cancelar</button>
+      <button type="submit" class="button primary" disabled>Importar movimientos</button></footer>
+  </form>`;
+}
+
+function columnMapping(form) {
+  const fields = form.elements, split = fields.amountMode.value === 'split';
+  for (const [field, visible] of [['amount', !split], ['debit', split], ['credit', split]]) {
+    fields[field].closest('label').hidden = !visible;
+  }
+  return { date: Number(fields.date.value), label: Number(fields.label.value), currency: Number(fields.currency.value),
+    amount: split ? -1 : Number(fields.amount.value), debit: split ? Number(fields.debit.value) : -1,
+    credit: split ? Number(fields.credit.value) : -1, dateOrder: fields.dateOrder.value };
 }
 
 export function bindWorkspaceBank(root, { getState, commit, refresh, notify, session, openRecord, dateLabel = defaultDateLabel }) {
   const host = root.matches?.('[data-workspace-bank]') ? root : root.querySelector('[data-workspace-bank]');
   if (!host) return;
   const today = host.dataset.bankToday;
-  const dialog = host.querySelector('.workspace-bank-dialog');
+  const dialog = host.querySelector('[data-bank-match-dialog]');
+  const importDialog = host.querySelector('[data-bank-import-dialog]');
   let selectedMovement, candidateTargets, saving = false;
+  let importContents = '';
   const setSession = next => { session.movements = next.movements; };
 
   async function saveNewMovements(read, messageFor) {
     const readFrom = state => read({today, persisted: state.bankReconciliation});
     let result = readFrom(getState());
-    if (result.error) return notify(result.error, true);
-    if (!bankMovements(result.session).length) return notify(messageFor(result));
+    if (result.error) { notify(result.error, true); return false; }
+    if (!bankMovements(result.session).length) { notify(messageFor(result)); return true; }
     const saved = await commit(next => {
       result = readFrom(next);
       if (result.error) throw new Error(result.error);
@@ -168,6 +220,7 @@ export function bindWorkspaceBank(root, { getState, commit, refresh, notify, ses
       };
     });
     if (saved) notify(messageFor(result));
+    return saved;
   }
 
   host.querySelector('[data-bank-import]').addEventListener('submit', async event => {
@@ -179,14 +232,44 @@ export function bindWorkspaceBank(root, { getState, commit, refresh, notify, ses
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      const contents = await file.text();
+      const buffer = await file.arrayBuffer();
       if (!host.isConnected) return;
-      await saveNewMovements(options => importBankFile(undefined, contents, options), importMessage);
-    } catch {
-      if (host.isConnected) notify('No se pudo leer el extracto bancario.', true);
+      try { importContents = new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
+      catch { importContents = new TextDecoder('windows-1252').decode(buffer); }
+      importDialog.innerHTML = importReviewForm(file.name, bankImportColumns(importContents));
+      updateImportReview();
+      importDialog.showModal();
+    } catch (error) {
+      if (host.isConnected) notify(error.message || 'No se pudo leer el extracto bancario.', true);
     } finally {
       button.disabled = false;
     }
+  });
+
+  function updateImportReview() {
+    const form = importDialog.querySelector('[data-bank-import-review]');
+    const result = importBankFile(undefined, importContents, {
+      today, persisted: getState().bankReconciliation, mapping: columnMapping(form),
+    });
+    const status = form.querySelector('[data-import-status]');
+    status.textContent = result.error || importMessage(result, true);
+    status.classList.toggle('is-error', Boolean(result.error));
+    form.querySelector('[data-import-sample]').innerHTML = bankMovements(result.session).slice(0, 3).map(row =>
+      `<li><span>${dateLabelHTML(row.date, dateLabel)} · ${esc(row.label)}</span><strong>${amountLabel(row.amount)}</strong></li>`).join('');
+    form.querySelector('button[type="submit"]').disabled = !result.added;
+  }
+
+  importDialog.addEventListener('change', updateImportReview);
+  importDialog.addEventListener('click', event => { if (event.target.closest('[data-import-close]')) importDialog.close(); });
+  importDialog.addEventListener('close', () => { importContents = ''; });
+  importDialog.addEventListener('submit', async event => {
+    event.preventDefault();
+    const mapping = columnMapping(event.target);
+    const contents = importContents;
+    event.submitter?.setAttribute('disabled', '');
+    if (await saveNewMovements(options => importBankFile(undefined, contents, { ...options, mapping }), importMessage)) {
+      if (importDialog.open) importDialog.close();
+    } else if (importDialog.isConnected && importDialog.open) updateImportReview();
   });
 
   host.querySelector('[data-bank-manual]').addEventListener('submit', async event => {

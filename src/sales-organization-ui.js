@@ -1,10 +1,7 @@
-import { documentAmounts, escapeHTML as esc, money, todayISO } from './domain.js';
+import { escapeHTML as esc, todayISO } from './domain.js';
 import { icon } from './icons.js';
 import { salesOrganization } from './sales-organization.js';
 
-const statuses = new Map([
-  ['draft', 'Borrador'], ['ready', 'Preparado'], ['sent', 'Enviado'], ['accepted', 'Aceptado'], ['rejected', 'Rechazado'],
-]);
 const newCategoryValue = '__pending_income_category__';
 const displayDate = value => value ? value.split('-').reverse().join('/') : '—';
 const compareNames = (first, second) => first.name.localeCompare(second.name, 'es');
@@ -27,30 +24,33 @@ function workButton(label, action, id, type = 'secondary') {
 }
 
 export function salesProjectsPage(state, { dateLabel = displayDate } = {}) {
-  const { projects, quoteLinks, incomeCategories } = salesOrganization(state);
+  const { projects, quoteLinks, invoiceLinks = [], expenseLinks = [] } = salesOrganization(state);
   const clients = new Map(state.clients.map(client => [client.id, client.name]));
-  const quotes = new Map(state.documents.filter(document => document.kind === 'quote').map(quote => [quote.id, quote]));
-  const categories = new Map(incomeCategories.map(category => [category.id, category.name]));
-  const linksByProject = new Map();
-  for (const link of quoteLinks) {
-    const quote = quotes.get(link.quoteId);
-    if (!link.projectId || !quote) continue;
-    if (!linksByProject.has(link.projectId)) linksByProject.set(link.projectId, []);
-    linksByProject.get(link.projectId).push({ quote, category: categories.get(link.incomeCategoryId) });
+  const quoteOwners = new Map(quoteLinks.map(link => [link.quoteId, link.projectId]));
+  const invoiceOwners = new Map(invoiceLinks.map(link => [link.invoiceId, link.projectId]));
+  const expenseOwners = new Map(expenseLinks.map(link => [link.expenseId, link.projectId]));
+  const records = new Map(projects.map(project => [project.id, { quotes: 0, invoices: 0, expenses: 0 }]));
+  for (const document of state.documents) {
+    const projectId = document.kind === 'quote' ? quoteOwners.get(document.id)
+      : document.quoteId ? quoteOwners.get(document.quoteId) : invoiceOwners.get(document.id);
+    const counts = records.get(projectId);
+    if (counts) counts[document.kind === 'quote' ? 'quotes' : 'invoices']++;
+  }
+  for (const expense of state.expenses || []) {
+    const counts = records.get(expenseOwners.get(expense.id));
+    if (counts) counts.expenses++;
   }
   return `<div class="page-heading"><div><h1>Proyectos</h1></div>${workButton(`${icon('plus')}Nuevo proyecto`, 'new-project', null, 'primary')}</div>
     ${projects.length ? `<div class="sales-projects">${[...projects].sort(compareNames).map(project => {
-      const links = linksByProject.get(project.id) || [];
-      const label = links.length === 1 ? '1 presupuesto' : `${links.length} presupuestos`;
-      return `<article class="card sales-project"><div class="sales-project-header"><div><h2>
-        <button class="sales-project-open" type="button" data-action="open-project" data-id="${esc(project.id)}" aria-label="Abrir proyecto ${esc(project.name)}">${esc(project.name)} ${icon('chevron')}</button></h2>
-        <p>${esc(clients.get(project.clientId) || 'Cliente por revisar')} · ${esc(dateLabel(project.startDate))}${project.endDate ? ` – ${esc(dateLabel(project.endDate))}` : ''}</p></div>
-        <div class="sales-project-actions">${workButton('Editar', 'edit-project', project.id)}${workButton('Nuevo presupuesto', 'new-project-quote', project.id)}</div></div>
-        <details class="sales-project-quotes"><summary>${label}</summary>${links.length ? `<ul>${links.sort((a, b) => b.quote.date.localeCompare(a.quote.date)).map(({ quote, category }) => {
-          const caption = [quote.number, quote.title].filter(Boolean).join(' · ') || 'Presupuesto sin número';
-          return `<li><div>${workButton(esc(caption), 'view', quote.id)}<small>${esc(statuses.get(quote.status) || quote.status)}${category ? ` · ${esc(category)}` : ''}</small></div>
-            <strong>${esc(money(documentAmounts(quote).total))}</strong></li>`;
-        }).join('')}</ul>` : '<p>Los presupuestos vinculados aparecerán aquí.</p>'}</details></article>`;
+      const { quotes, invoices, expenses } = records.get(project.id);
+      return `<article class="card sales-project">
+        <div class="sales-project-header"><span class="sales-project-marker">${icon('folder')}</span>
+          <button type="button" class="icon-btn" data-action="edit-project" data-id="${esc(project.id)}" aria-label="Editar proyecto ${esc(project.name)}" title="Editar proyecto">${icon('edit')}</button></div>
+        <div class="sales-project-identity"><h2><button class="sales-project-open" type="button" data-action="open-project" data-id="${esc(project.id)}" aria-label="Abrir proyecto ${esc(project.name)}"><span>${esc(project.name)}</span>${icon('chevron')}</button></h2>
+          <p>${esc(clients.get(project.clientId) || 'Cliente por revisar')}</p></div>
+        <p class="sales-project-dates">${icon('clock')}<span>${esc(dateLabel(project.startDate))}${project.endDate ? ` – ${esc(dateLabel(project.endDate))}` : ''}</span></p>
+        <dl class="sales-project-counts"><div><dt>Presupuestos</dt><dd>${quotes}</dd></div><div><dt>Facturas</dt><dd>${invoices}</dd></div><div><dt>Gastos</dt><dd>${expenses}</dd></div></dl>
+        <div class="sales-project-actions"><button type="button" class="text-button" data-action="new-project-quote" data-id="${esc(project.id)}">${icon('plus')}Nuevo presupuesto</button></div></article>`;
     }).join('')}</div>` : '<section class="card calm-state"><p>Los proyectos aparecerán aquí cuando crees el primero.</p></section>'}`;
 }
 
