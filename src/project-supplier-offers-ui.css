@@ -1,0 +1,65 @@
+.project-supplier-offers {
+  min-width: 0;
+  margin-block-start: 14px;
+}
+
+.project-supplier-offer-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(88px, .75fr) minmax(0, 1fr) 82px 108px;
+  align-items: start;
+  gap: 12px;
+  padding-inline: 16px;
+}
+
+.project-supplier-offer-head {
+  padding-block: 8px;
+  background: var(--workspace-soft);
+  color: var(--workspace-muted);
+  font-size: 11px;
+  font-weight: 580;
+  border-top: 1px solid var(--workspace-line);
+}
+
+.project-supplier-offer-list { margin: 0; padding: 0; list-style: none; }
+.project-supplier-offer { padding-block: 10px; border-top: 1px solid var(--workspace-line); }
+.project-supplier-offer-price { font-variant-numeric: tabular-nums; }
+.project-supplier-offer-person strong, .project-supplier-offer-price strong { color: var(--workspace-ink); font-size: 13px; font-weight: 650; }
+.project-supplier-offer-person, .project-supplier-offer-price, .project-supplier-offer-logistics { overflow-wrap: anywhere; min-width: 0; }
+.project-supplier-offer-person small, .project-supplier-offer-logistics time { display: block; margin-top: 2px; }
+.project-supplier-offer-person small, .project-supplier-offer-price small, .project-supplier-offer-logistics time { color: var(--workspace-muted); font-size: 11px; }
+.project-supplier-offer-logistics { font-size: 12px; }
+.project-supplier-offer-status > span {
+  display: inline-block;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--workspace-muted);
+  background: var(--workspace-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+.project-supplier-offer-status .is-selected { color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+.project-supplier-offer-actions { display: grid; justify-items: end; gap: 4px; }
+.project-supplier-offer-actions .text-button { padding: 1px 0; font-size: 11px; text-align: right; }
+.project-supplier-offer-empty { padding: 0 16px 14px; color: var(--workspace-muted); font-size: 12px; }
+.project-supplier-offer-notes { margin: 5px 16px 0; color: var(--workspace-muted); font-size: 12px; }
+.project-supplier-offer-notes > summary { cursor: pointer; color: var(--workspace-accent); }
+.project-supplier-offer-notes > dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px 20px;
+  padding: 10px 12px;
+  margin: 8px 0 3px;
+  border-radius: 6px;
+  background: var(--workspace-soft);
+}
+.project-supplier-offer-notes dt { color: var(--workspace-ink); font-weight: 650; }
+.project-supplier-offer-notes dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-supplier-offer-notes-fields { margin-top: 10px; }
+
+@media (max-width: 650px) {
+  .project-supplier-offer-head { display: none; }
+  .project-supplier-offer-columns { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .project-supplier-offer-price, .project-supplier-offer-status { justify-self: end; }
+  .project-supplier-offer-actions { grid-column: 1 / -1; display: flex; justify-content: flex-start; gap: 14px; }
+  .project-supplier-offer-actions .text-button { min-height: 28px; }
+}

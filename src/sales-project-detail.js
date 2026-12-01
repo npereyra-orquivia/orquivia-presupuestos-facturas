@@ -5,6 +5,7 @@ import { salesProjectRecords } from './sales-project-records.js';
 import { expenseCategories } from './expense-allocation.js';
 import { salesOrganization } from './sales-organization.js';
 import { bankForecastActuals, bankForecastAmount } from './workspace-bank-state.js';
+import { projectSupplierOffersMarkup } from './project-supplier-offers-ui.js';
 
 const documentStates = {
   draft: 'Borrador', ready: 'Preparado', sent: 'Enviado', accepted: 'Aceptado', rejected: 'Rechazado',
@@ -117,6 +118,7 @@ export function salesProjectDetailPage(state, project, { dateLabel = defaultDate
         ? `${totals.unconfirmedInvoices} ${totals.unconfirmedInvoices === 1 ? 'factura por revisar' : 'facturas por revisar'}` : '' })}
       ${metric('Gastos registrados', totals.costRecorded)}
     </dl>
+    ${projectSupplierOffersMarkup(state, project, { dateLabel })}
     <div class="sales-project-detail-grid">
       <section class="card sales-project-activity" aria-labelledby="sales-project-activity-title">
         <div class="card-header"><h2 id="sales-project-activity-title">Actividad</h2></div>

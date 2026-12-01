@@ -3,6 +3,7 @@ import { documentPaymentTerms } from './payment-terms.js';
 import { planningValidationErrors } from './planning-state.js';
 import { planningExtensionsValidationErrors } from './distribution-state.js';
 import { salesOrganizationErrors } from './sales-organization.js';
+import { supplierOffersErrors } from './project-supplier-offers.js';
 import { bankReconciliationErrors } from './workspace-bank-state.js';
 
 const EUR = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: false });
@@ -364,6 +365,7 @@ export function validateWorkspace(workspace, today = todayISO()) {
   if (Object.hasOwn(workspace, 'planning')) errors.push(...planningValidationErrors(workspace.planning));
   if (Object.hasOwn(workspace, 'planningExtensions')) errors.push(...planningExtensionsValidationErrors(workspace.planningExtensions,workspace.planning));
   errors.push(...salesOrganizationErrors(workspace));
+  errors.push(...supplierOffersErrors(workspace, today));
   errors.push(...bankReconciliationErrors(workspace, today));
   const requireString = (value, path, required = false) => {
     if (value === undefined && !required) return;

@@ -247,7 +247,95 @@ try {
   assert.equal(latest.state.planning, undefined);
   assert.deepEqual(latest.state.salesOrganization.forecastExpenseLinks, [], 'Importing a snapshot without planning drops stale forecast metadata');
 
-  console.log('Project links and forecast allocations PostgreSQL checks passed.');
+  await save({ ...allocationBackup, bankReconciliation: { version: 1, movements: [] } }, latest.version);
+  const beforeOfferUpgrade = await load();
+  await db.exec('reset role');
+  await migrate('202612010028_supplier_offers.sql');
+  await as('authenticated', editor);
+  assert.deepEqual(await load(), beforeOfferUpgrade, 'Supplier offers migration does not rewrite existing workspaces');
+
+  const notes = [
+    { id: 'e3400000-0000-4000-8000-000000000001', projectId: 'project', supplier: 'Materiales Norte',
+      contact: 'Elena', date: '2025-03-03', amount: 350.25, fulfillment: 'pickup', expectedDate: '2025-03-10',
+      status: 'received', summary: 'Corte incluido.\nRecogida en el almacén.', requirements: 'Pasar medidas por WhatsApp.',
+      forecastId: 'forecast-a' },
+    { id: 'e3400000-0000-4000-8000-000000000002', projectId: 'different-project', supplier: 'Materiales Sur',
+      contact: '', date: '2025-03-04', amount: null, fulfillment: '', expectedDate: '',
+      status: 'requested', summary: '', requirements: '' },
+  ];
+  const withOffers = { ...beforeOfferUpgrade.state, supplierOffers: { version: 1, offers: notes } };
+  latest = await save(withOffers, beforeOfferUpgrade.version);
+  assert.deepEqual(latest.state, withOffers, 'Saving offers preserves other workspace records and creates no costs or forecasts');
+
+  const invalidOffers = [
+    state => state.supplierOffers = null,
+    state => state.supplierOffers.version = 2,
+    state => state.supplierOffers.extra = [],
+    state => state.supplierOffers.offers = {},
+    state => state.supplierOffers.offers.push({ ...notes[0] }),
+    state => state.supplierOffers.offers[0].id = 'invalid',
+    state => state.supplierOffers.offers[0].projectId = 'absent-project',
+    state => state.supplierOffers.offers[0].supplier = 'Sin recortar ',
+    state => state.supplierOffers.offers[0].contact = 'Teléfono\u0009interno',
+    state => state.supplierOffers.offers[0].date = '2200-01-01',
+    state => state.supplierOffers.offers[0].expectedDate = '2025-02-31',
+    state => state.supplierOffers.offers[0].amount = 250.001,
+    state => state.supplierOffers.offers[0].amount = -50,
+    state => state.supplierOffers.offers[0].amount = '350.25',
+    state => state.supplierOffers.offers[0].amount = 100000000.01,
+    state => state.supplierOffers.offers[0].fulfillment = 'delivery-without-date',
+    state => state.supplierOffers.offers[0].status = 'paid',
+    state => state.supplierOffers.offers[0].summary = 'a'.repeat(2001),
+    state => state.supplierOffers.offers[0].requirements = 'Notas\u0007invalidadas',
+    state => state.supplierOffers.offers[0].forecastId = null,
+    state => state.supplierOffers.offers[0].unrelated = true,
+    state => { delete state.supplierOffers.offers[1].amount; },
+  ];
+  for (const change of invalidOffers) {
+    const invalid = structuredClone(withOffers);
+    change(invalid);
+    await deny(saveSql, [organization, invalid, latest.version], '22023');
+  }
+  assert.equal((await load()).version, latest.version, 'Rejected offers do not consume a version');
+  await deny(saveSql, [organization, withOffers, beforeOfferUpgrade.version], 'PT409');
+  await deny(importSql, [organization, withOffers, latest.version], '42501');
+  await as('authenticated', editor, 'aal1');
+  await deny(saveSql, [organization, withOffers, latest.version], '42501');
+  await as('authenticated', editor);
+
+  const legacyOfferSave = structuredClone(latest.state);
+  delete legacyOfferSave.supplierOffers;
+  delete legacyOfferSave.planning;
+  delete legacyOfferSave.salesOrganization;
+  delete legacyOfferSave.bankReconciliation;
+  latest = await save(legacyOfferSave, latest.version);
+  assert.deepEqual(latest.state, withOffers, 'Old clients preserve offers, saved projections, allocations and bank data');
+
+  const forecastRemoval = structuredClone(latest.state);
+  forecastRemoval.planning.items = forecastRemoval.planning.items.filter(item => item.id !== 'forecast-a');
+  delete forecastRemoval.supplierOffers;
+  latest = await save(forecastRemoval, latest.version);
+  assert.deepEqual(latest.state.supplierOffers.offers, notes, 'A deleted forecast does not delete the original offer or conversation');
+  assert.equal(latest.state.salesOrganization.forecastExpenseLinks.some(link => link.forecastId === 'forecast-a'), false);
+
+  const offerBackup = structuredClone(latest.state);
+  latest = await save({ ...latest.state, supplierOffers: { version: 1, offers: [] } }, latest.version);
+  assert.deepEqual(latest.state.supplierOffers.offers, []);
+  await as('service_role');
+  const { version: restoredOffersVersion } = await result(importSql, [organization, offerBackup, latest.version]);
+  await as('authenticated', editor);
+  latest = await load();
+  assert.equal(latest.version, restoredOffersVersion);
+  assert.deepEqual(latest.state, offerBackup, 'Restoring saved offers does not change canonical expenditure records');
+
+  const legacyOfferImport = structuredClone(latest.state);
+  delete legacyOfferImport.supplierOffers;
+  await as('service_role');
+  await result(importSql, [organization, legacyOfferImport, latest.version]);
+  await as('authenticated', editor);
+  assert.deepEqual((await load()).state, offerBackup, 'Importing an older snapshot without offers preserves existing notes');
+
+  console.log('Project links, forecast allocations and supplier offers PostgreSQL checks passed.');
 } finally {
   await db.close();
 }

@@ -108,6 +108,7 @@ export function prepareRestore(input, { today = todayISO(), maxBytes = MAX_BACKU
     ...(Object.hasOwn(state, 'planning') ? { planning: state.planning } : {}),
     ...(Object.hasOwn(state, 'planningExtensions') ? { planningExtensions: state.planningExtensions } : {}),
     ...(Object.hasOwn(state, 'salesOrganization') ? { salesOrganization: state.salesOrganization } : {}),
+    ...(Object.hasOwn(state, 'supplierOffers') ? { supplierOffers: state.supplierOffers } : {}),
     ...(Object.hasOwn(state, 'bankReconciliation') ? { bankReconciliation: state.bankReconciliation } : {}),
     ...(Object.hasOwn(state, 'taxRecords') ? { taxRecords: state.taxRecords } : {}) };
 }

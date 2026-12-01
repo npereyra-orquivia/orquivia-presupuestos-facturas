@@ -4,6 +4,7 @@ import { defaultPlanning, normalizePlanning, planningProjection, simulatePlannin
 import { forecastLedger } from './forecast-ledger.js';
 import { expenseCategories, forecastExpenseAllocation } from './expense-allocation.js';
 import { salesOrganization, setForecastExpenseAllocation } from './sales-organization.js';
+import { linkSupplierOfferForecast } from './project-supplier-offers.js';
 import { forecastMatrix, forecastTreasuryChart, forecastVATPanel, forecastReviewPanel, forecastCellDialog } from './forecast-ui.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
@@ -85,7 +86,7 @@ export function forecastLinkedIDs(submittedIDs, representedIDs, previousIDs=[]) 
 function itemEditor(state,p) {
   const records=forecastLinkOptions(state);
   const projects=salesOrganization(state).projects.map(project=>[project.id,project.name]);
-  return `<section class="card planning-editor" id="planning-item-editor" hidden><div class="planning-editor-heading"><div><h2 data-editor-title>Nueva previsión</h2><p>Una previsión no crea un gasto ni un cobro real.</p></div><button class="icon-btn" type="button" data-plan-action="close-item" aria-label="Cerrar editor">${icon('close')}</button></div><form id="planning-item-form"><input name="id" type="hidden"><div class="form-grid">${field('Concepto','label','','text','required maxlength="200" placeholder="Asesoría, línea móvil, ordenador…"')}${select('Qué va a pasar','kind',[['expense','Voy a pagar'],['income','Voy a cobrar']],'expense')}${field('Importe total, con IVA si lo hay (€)','amountGross','','number','required min="0.01" max="100000000" step="0.01"')}${field('Primer pago o cobro previsto','startDate',p.settings.asOf,'date','required')}${select('Se repite','recurrence',Object.entries(cadence),'once')}${field('Hasta cuándo (opcional)','endDate','','date')}${select('Efecto en el beneficio','treatment',Object.entries(treatment),'operating')}${select('IVA incluido en el importe','vatRate',[['','Por concretar'],['0','Sin IVA · 0 %'],['4','4 %'],['10','10 %'],['21','21 %']],'')}</div><div class="form-grid forecast-allocation" data-expense-allocation>${select('Proyecto (opcional)','projectId',[['','Gasto general de la empresa'],...projects],'')}${select('Epígrafe de gasto','category',[['','Por clasificar'],...expenseCategories(state)],'')}</div><div class="planning-checkbox-row"><label class="planning-checkbox"><input name="vatDeductible" type="checkbox">El IVA es deducible y está confirmado</label><label class="planning-checkbox"><input name="active" type="checkbox" checked>Previsión activa</label></div><p class="field-hint" data-treatment-help>El gasto corriente reduce el beneficio previsto. Los impuestos y traspasos se separan del gasto.</p><details class="planning-detail"><summary>Este movimiento ya está registrado</summary><p class="planning-detail-copy">Vincula los registros correspondientes para que la previsión no los vuelva a contar. Para una cuota recurrente, la fecha identifica el período ya registrado.</p><label class="field"><span>Registros vinculados (opcional)</span><select class="planning-link-records" name="linkedRecordIds" multiple size="4">${records.map(row=>`<option value="${esc(row.id)}">${esc(row.label)}</option>`).join('')}</select></label></details><div class="planning-input-error" data-item-error role="alert" hidden></div><div class="planning-form-actions"><button class="button secondary" type="button" data-plan-action="close-item">Cancelar</button><button class="button primary" type="submit">Guardar previsión</button></div></form></section>`;
+  return `<section class="card planning-editor" id="planning-item-editor" hidden><div class="planning-editor-heading"><div><h2 data-editor-title>Nueva previsión</h2><p data-editor-copy>Una previsión no crea un gasto ni un cobro real.</p></div><button class="icon-btn" type="button" data-plan-action="close-item" aria-label="Cerrar editor">${icon('close')}</button></div><form id="planning-item-form"><input name="id" type="hidden"><div class="form-grid">${field('Concepto','label','','text','required maxlength="200" placeholder="Asesoría, línea móvil, ordenador…"')}${select('Qué va a pasar','kind',[['expense','Voy a pagar'],['income','Voy a cobrar']],'expense')}${field('Importe total, con IVA si lo hay (€)','amountGross','','number','required min="0.01" max="100000000" step="0.01"')}${field('Primer pago o cobro previsto','startDate',p.settings.asOf,'date','required')}${select('Se repite','recurrence',Object.entries(cadence),'once')}${field('Hasta cuándo (opcional)','endDate','','date')}${select('Efecto en el beneficio','treatment',Object.entries(treatment),'operating')}${select('IVA incluido en el importe','vatRate',[['','Por concretar'],['0','Sin IVA · 0 %'],['4','4 %'],['10','10 %'],['21','21 %']],'')}</div><div class="form-grid forecast-allocation" data-expense-allocation>${select('Proyecto (opcional)','projectId',[['','Gasto general de la empresa'],...projects],'')}${select('Epígrafe de gasto','category',[['','Por clasificar'],...expenseCategories(state)],'')}</div><div class="planning-checkbox-row"><label class="planning-checkbox"><input name="vatDeductible" type="checkbox">El IVA es deducible y está confirmado</label><label class="planning-checkbox"><input name="active" type="checkbox" checked>Previsión activa</label></div><p class="field-hint" data-treatment-help>El gasto corriente reduce el beneficio previsto. Los impuestos y traspasos se separan del gasto.</p><details class="planning-detail"><summary>Este movimiento ya está registrado</summary><p class="planning-detail-copy">Vincula los registros correspondientes para que la previsión no los vuelva a contar. Para una cuota recurrente, la fecha identifica el período ya registrado.</p><label class="field"><span>Registros vinculados (opcional)</span><select class="planning-link-records" name="linkedRecordIds" multiple size="4">${records.map(row=>`<option value="${esc(row.id)}">${esc(row.label)}</option>`).join('')}</select></label></details><div class="planning-input-error" data-item-error role="alert" hidden></div><div class="planning-form-actions"><button class="button secondary" type="button" data-plan-action="close-item">Cancelar</button><button class="button primary" type="submit">Guardar previsión</button></div></form></section>`;
 }
 
 function collectionForm(projection,p) {
@@ -257,25 +258,30 @@ export function bindPlanning(root,ctx) {
     }catch(error){target.textContent=error.message;target.hidden=false;}
   });
   const editor=scope.querySelector('#planning-item-editor'),form=scope.querySelector('#planning-item-form');
-  let editingLinkedIDs=[];
+  let editingLinkedIDs=[], editingSupplierOfferId='';
   const closeEditor=()=>{if(editor)editor.hidden=true;dirtyForms.delete('planning-item-form');};
   const syncAllocation=()=>{
     if(!form)return;
     const expense=form.elements.kind.value==='expense';
     form.querySelector('[data-expense-allocation]').hidden=!expense;
-    form.elements.projectId.disabled=!expense;form.elements.category.disabled=!expense;
+    form.elements.projectId.disabled=!expense||Boolean(editingSupplierOfferId);form.elements.category.disabled=!expense;
   };
   const openEditor=(item, defaults={})=>{
     if(!editor||!form)return;muting=true;form.reset();dirtyForms.delete('planning-item-form');
     const allocation=item?.id?forecastExpenseAllocation(ctx.getState(),item.id):defaults;
-    const values={projectId:allocation.projectId||'',category:allocation.category||'',id:item?.id||'',label:item?.label||'',kind:item?.kind||'expense',amountGross:item?.amountGross??'',startDate:item?.startDate||nextForecastDate(p.settings.asOf),endDate:item?.endDate||'',recurrence:item?.recurrence||'once',treatment:item?.treatment||'operating',vatRate:item?.vatRate??''};
+    editingSupplierOfferId=defaults.supplierOfferId||'';
+    form.elements.kind.disabled=form.elements.recurrence.disabled=Boolean(editingSupplierOfferId);
+    const values={projectId:allocation.projectId||'',category:allocation.category||'',id:item?.id||'',label:item?.label||'',kind:item?.kind||'expense',amountGross:item?.amountGross??'',startDate:item?.startDate??nextForecastDate(p.settings.asOf),endDate:item?.endDate||'',recurrence:item?.recurrence||'once',treatment:item?.treatment||'operating',vatRate:item?.vatRate??''};
     Object.entries(values).forEach(([name,value])=>{const input=form.elements.namedItem(name);if(input){input.value=String(value);input.dispatchEvent(new Event('change',{bubbles:true}));}});
     form.elements.vatDeductible.checked=item?.vatDeductible===true;form.elements.active.checked=item?.active!==false;
     editingLinkedIDs=[...(item?.linkedRecordIds||[])];
     form.elements.linkedRecordIds.innerHTML=forecastLinkOptions(ctx.getState(),editingLinkedIDs).map(option=>`<option value="${esc(option.id)}" ${editingLinkedIDs.includes(option.id)?'selected':''}>${esc(option.label)}</option>`).join('');
     syncAllocation();
     const err=form.querySelector('[data-item-error]');err.hidden=true;err.textContent='';
-    editor.querySelector('[data-editor-title]').textContent=item?.id?'Editar previsión':'Nueva previsión';editor.hidden=false;muting=false;editor.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});form.elements.label.focus();
+    editor.querySelector('[data-editor-title]').textContent=item?.id?'Editar previsión':editingSupplierOfferId?'Previsión desde oferta de proveedor':'Nueva previsión';
+    editor.querySelector('[data-editor-copy]').textContent=editingSupplierOfferId
+      ? 'Revisa el importe e indica cuándo esperas pagar.' : 'Una previsión no crea un gasto ni un cobro real.';
+    editor.hidden=false;muting=false;editor.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});form.elements.label.focus();
   };
   on(form?.elements.kind,'change',syncAllocation);
   on(form?.elements.treatment,'change',()=>{
@@ -284,10 +290,15 @@ export function bindPlanning(root,ctx) {
   on(form,'submit',async event=>{
     event.preventDefault();const data=new FormData(form),id=String(data.get('id')||'')||crypto.randomUUID();
     try{
-      const item={id,label:String(data.get('label')).trim(),kind:String(data.get('kind')),amountGross:number(data.get('amountGross')),vatRate:data.get('vatRate')===''?null:number(data.get('vatRate')),vatDeductible:data.get('vatDeductible')==='on',treatment:String(data.get('treatment')),recurrence:String(data.get('recurrence')),startDate:String(data.get('startDate')),endDate:String(data.get('endDate')||'')||null,active:data.get('active')==='on',linkedRecordIds:forecastLinkedIDs(data.getAll('linkedRecordIds').map(String),[...form.elements.linkedRecordIds.options].map(option=>option.value),editingLinkedIDs)};
+      const item={id,label:String(data.get('label')).trim(),kind:form.elements.kind.value,amountGross:number(data.get('amountGross')),vatRate:data.get('vatRate')===''?null:number(data.get('vatRate')),vatDeductible:data.get('vatDeductible')==='on',treatment:String(data.get('treatment')),recurrence:form.elements.recurrence.value,startDate:String(data.get('startDate')),endDate:String(data.get('endDate')||'')||null,active:data.get('active')==='on',linkedRecordIds:forecastLinkedIDs(data.getAll('linkedRecordIds').map(String),[...form.elements.linkedRecordIds.options].map(option=>option.value),editingLinkedIDs)};
       if(item.recurrence==='once'&&item.startDate<=p.settings.asOf&&!item.linkedRecordIds.length)throw new Error('Vincula el registro de este movimiento pasado o elige una fecha futura. La previsión no crea un pago real.');
-      await persist(next=>{const index=next.items.findIndex(row=>row.id===id);if(index<0)next.items.push(item);else next.items[index]=item;},'Previsión guardada.',state=>setForecastExpenseAllocation(state,id,item.kind==='expense'
-        ? { projectId:String(data.get('projectId')||''),category:String(data.get('category')||'') } : {}));
+      const allocation=item.kind==='expense'?{projectId:form.elements.projectId.value,category:String(data.get('category')||'')}:{};
+      const supplierOfferId=editingSupplierOfferId;
+      const saved=await persist(next=>{const index=next.items.findIndex(row=>row.id===id);if(index<0)next.items.push(item);else next.items[index]=item;},'Previsión guardada.',state=>{
+        setForecastExpenseAllocation(state,id,allocation);
+        if(supplierOfferId)linkSupplierOfferForecast(state,supplierOfferId,id);
+      });
+      if(saved&&supplierOfferId)ctx.onSupplierForecastSaved?.(allocation.projectId);
     }catch(error){const target=form.querySelector('[data-item-error]');target.textContent=error.message;target.hidden=false;}
   });
   on(scope.querySelector('#planning-collections-form'),'submit',async event=>{
@@ -344,9 +355,11 @@ export function bindPlanning(root,ctx) {
     }catch(error){showError(error);}
   });
   if(page==='forecast'&&ctx.initialExpenseForecast){
-    const {id,projectId}=ctx.initialExpenseForecast;
-    const item=id?p.items.find(row=>row.id===id):null;
-    if(!id||item)requestAnimationFrame(()=>{if(scope.isConnected)openEditor(item,{projectId});});
+    const {id,projectId,offer}=ctx.initialExpenseForecast;
+    const item=id?p.items.find(row=>row.id===id):offer?{
+      label:`Oferta de ${offer.supplier}`,amountGross:offer.amount,startDate:'',
+    }:null;
+    if(!id||item)requestAnimationFrame(()=>{if(scope.isConnected)openEditor(item,{projectId,supplierOfferId:offer?.id});});
   }
   if(page==='scenarios'){
     bindPersonInputs(scope.querySelector('[data-planning-people]'));

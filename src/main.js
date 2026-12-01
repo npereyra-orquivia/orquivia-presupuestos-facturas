@@ -57,6 +57,9 @@ import './workspace-operations-theme.css';
 import './sales-project-detail.css';
 import { salesProjectDetailPage } from './sales-project-detail.js';
 import { projectRecordLinkForm, bindProjectRecordLinks } from './sales-project-links-ui.js';
+import { saveProjectSupplierOffer, supplierOfferForecast } from './project-supplier-offers.js';
+import { projectSupplierOfferForm, readProjectSupplierOfferForm } from './project-supplier-offers-ui.js';
+import './project-supplier-offers-ui.css';
 import { workspaceBankPage, bindWorkspaceBank } from './workspace-bank-ui.js';
 import { pruneBankMatches } from './workspace-bank-state.js';
 import './workspace-bank-ui.css';
@@ -236,7 +239,7 @@ function render(){
   bindApp();
   if(page==='treasury')bindWorkspaceTreasury(app,{getState:()=>state,today:todayISO(),openForecastRecord});
   if(page==='bank')bindWorkspaceBank(app,{getState:()=>state,commit,refresh:render,notify:toast,session:bankSession,openRecord:openForecastRecord,today:todayISO(),dateLabel:formatDate});
-  bindExpenses(app,expenseContext());bindReports(app,expenseContext());bindStatements(app,expenseContext());planningBindingCleanup=page==='scenarios'?bindDistribution(app,{getState:()=>state,commit,toast,today:todayISO(),session:distributionSession}):bindPlanning(app,{getState:()=>state,commit,toast,today:todayISO(),page,openForecastRecord,initialExpenseForecast:expenseForecast});personalBindingCleanup=bindPersonal(app,personalContext());appControlsCleanup=enhanceControls(app);mountConflictNotice();mountOperationsEvidence();
+  bindExpenses(app,expenseContext());bindReports(app,expenseContext());bindStatements(app,expenseContext());planningBindingCleanup=page==='scenarios'?bindDistribution(app,{getState:()=>state,commit,toast,today:todayISO(),session:distributionSession}):bindPlanning(app,{getState:()=>state,commit,toast,today:todayISO(),page,openForecastRecord,initialExpenseForecast:expenseForecast,onSupplierForecastSaved:projectId=>navTo('projects',{projectId})});personalBindingCleanup=bindPersonal(app,personalContext());appControlsCleanup=enhanceControls(app);mountConflictNotice();mountOperationsEvidence();
 }
 function projectsPage(){
   const project=salesOrganization(state).projects.find(item=>item.id===viewState.projects?.id);
@@ -330,7 +333,7 @@ function bindApp(){
     if(!publicConfigIsValid(candidate)){toast('Usa la URL de Supabase y una clave pública publishable o anon.',true);return}
     config=candidate;localStorage.setItem('orquivia.connection',JSON.stringify(config));connectBackend();lockPrivate();
   };
-  const restore=app.querySelector('#restore-input');if(restore)restore.onchange=async()=>{const file=restore.files[0];if(!file)return;try{if(file.size>10*1024*1024)throw new Error('La copia supera 10 MB.');const parsed=JSON.parse(await file.text());const incoming=validateState(parsed.state||parsed);confirmModal('Restaurar copia','Se sustituirán los datos de este espacio por los de la copia seleccionada. Descarga una copia actual antes de continuar.',async()=>{if(await commit(s=>{delete s.salesOrganization;delete s.bankReconciliation;Object.assign(s,incoming)},'Copia restaurada.')){bankSession.movements=[];closeModal()}});}catch(e){toast(e.message,true)}};
+  const restore=app.querySelector('#restore-input');if(restore)restore.onchange=async()=>{const file=restore.files[0];if(!file)return;try{if(file.size>10*1024*1024)throw new Error('La copia supera 10 MB.');const parsed=JSON.parse(await file.text());const incoming=validateState(parsed.state||parsed);confirmModal('Restaurar copia','Se sustituirán los datos de este espacio por los de la copia seleccionada. Descarga una copia actual antes de continuar.',async()=>{if(await commit(s=>{delete s.salesOrganization;delete s.supplierOffers;delete s.bankReconciliation;Object.assign(s,incoming)},'Copia restaurada.')){bankSession.movements=[];closeModal()}});}catch(e){toast(e.message,true)}};
 }
 function safePublicKey(key){return publicConfigIsValid({url:config.url,anonKey:key})}
 async function action(name,id,kind){const d=state.documents.find(x=>x.id===id);
@@ -349,6 +352,17 @@ async function action(name,id,kind){const d=state.documents.find(x=>x.id===id);
   if(name==='link-project-records'){
     const project=salesOrganization(state).projects.find(item=>item.id===id);
     if(project)openProjectLinks(project);
+  }
+  if(name==='new-supplier-offer'||name==='edit-supplier-offer'||name==='forecast-supplier-offer'){
+    const offer=name==='new-supplier-offer'?null:state.supplierOffers?.offers.find(row=>row.id===id);
+    if(name!=='new-supplier-offer'&&!offer)return;
+    const project=salesOrganization(state).projects.find(row=>row.id===(offer?.projectId||id));
+    if(!project)return;
+    if(name==='forecast-supplier-offer'){
+      const forecast=supplierOfferForecast(state,offer);
+      navTo('forecast',{expenseForecast:forecast?{id:forecast.id}:{projectId:project.id,offer}});
+    }else openSupplierOffer(project,offer);
+    return;
   }
   if(name==='view-project-expense'){
     const cost=(state.expenses||[]).find(item=>item.id===id);
@@ -380,8 +394,8 @@ async function action(name,id,kind){const d=state.documents.find(x=>x.id===id);
   }
   if(name==='backup')download(JSON.stringify({version:1,exportedAt:new Date().toISOString(),state},null,2),`orquivia-copia-${todayISO()}.json`,'application/json');
   if(name==='csv')exportCSV();
-  if(name==='clear-demo')confirmModal('Empezar sin ejemplos','Se eliminarán los clientes, documentos y cobros de este navegador. Tus datos de empresa se conservarán.',async()=>{if(await commit(s=>{s.clients=[];s.documents=[];s.payments=[];delete s.salesOrganization},'Tu espacio está listo.'))closeModal()});
-  if(name==='reset-demo')confirmModal('Restablecer la demostración','Se sustituirán los datos locales por los ejemplos originales.',async()=>{if(await commit(s=>{delete s.salesOrganization;Object.assign(s,demoState())},'Ejemplos restablecidos.'))closeModal()});
+  if(name==='clear-demo')confirmModal('Empezar sin ejemplos','Se eliminarán los clientes, sus proyectos y ofertas, los documentos y los cobros de este navegador.',async()=>{if(await commit(s=>{s.clients=[];s.documents=[];s.payments=[];delete s.salesOrganization;delete s.supplierOffers},'Tu espacio está listo.'))closeModal()});
+  if(name==='reset-demo')confirmModal('Restablecer la demostración','Se sustituirán los datos locales por los ejemplos originales.',async()=>{if(await commit(s=>{delete s.salesOrganization;delete s.supplierOffers;Object.assign(s,demoState())},'Ejemplos restablecidos.'))closeModal()});
   if(name==='reload'){if(workspaceConflict){mountConflictNotice();(modalRoot.querySelector('[data-reload-conflict]')||app.querySelector('[data-reload-conflict]'))?.click();}else try{state=validateState(await backend.loadState()||emptyState());render();toast('Datos de la nube recargados.')}catch(e){toast(e.message,true)}};
   if(name==='logout')try{await backend.signOut();lockPrivate('Sesión cerrada.')}catch(e){toast(e.message,true)};
   if(name==='browser-notifications')navTo('personal');
@@ -401,6 +415,21 @@ function openProjectLinks(project){
       app.querySelector('[data-action="link-project-records"]')?.focus();
     }
   });
+}
+function openSupplierOffer(project,offer){
+  const today=todayISO();
+  openModal(modalHeader(offer?'Editar oferta de proveedor':'Nueva oferta de proveedor',project.name)+projectSupplierOfferForm(offer,{today}));
+  const form=modalRoot.querySelector('#project-supplier-offer-form');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const values=readProjectSupplierOfferForm(form);
+    const saved=await commit(next=>saveProjectSupplierOffer(next,project.id,offer?.id,values,{today}),'Oferta de proveedor guardada.');
+    if(saved){
+      closeModal();
+      app.querySelector('[data-action="new-supplier-offer"]')?.focus();
+    }
+  };
+  enhanceModal();
 }
 function projectContext(){
   return {getState:()=>state,modalRoot,openModal,modalHeader,closeModal,enhanceModal,toast,
