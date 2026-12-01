@@ -1,8 +1,9 @@
 import { todayISO, totals } from './domain.js';
-import { cashSummary, expenseTotals, expenseCashAmount, expenseCashMovements, taxCashMovements, splitExpenseTotal } from './expenses.js';
+import { cashSummary, expenseTotals, expenseCashAmount, expenseCashMovements, expenseOutstanding, taxCashMovements, splitExpenseTotal } from './expenses.js';
 import { profitLossReport, statementCents as cents, statementEuros as euros, statementValidDate as validDate, statementRecords } from './profit-loss.js';
 import { validateAccountantClose } from './accountant-close.js';
 import { validatePlanningState } from './planning-state.js';
+import { bankForecastActuals, bankForecastAmount } from './workspace-bank-state.js';
 
 const ISSUED = new Set(['issued', 'partial', 'paid', 'overdue']);
 const FREQUENCIES = new Map([['once', 0], ['monthly', 1], ['quarterly', 3], ['yearly', 12]]);
@@ -164,16 +165,17 @@ export function planningProjection(state, input, { today = todayISO() } = {}) {
     else warnings.push(`Indica una fecha prevista para cobrar ${doc.number || 'la factura pendiente'}; no se supone que entre inmediatamente.`);
   }
   for (const expense of expenses) {
-    if (expense.paymentStatus === 'paid') for (const movement of expenseCashMovements(expense)) addFlow(`expense:${expense.id}:${movement.date}`, movement.date, expense.description || expense.supplier || 'Pago registrado', -cents(movement.amount), 'recorded-expense');
-    else if (expense.paymentStatus === 'pending') {
+    for (const movement of expenseCashMovements(expense)) addFlow(`expense:${expense.id}:${movement.date}`, movement.date, expense.description || expense.supplier || 'Pago registrado', -cents(movement.amount), 'recorded-expense');
+    if (expense.paymentStatus === 'pending') {
       const raw = expense.dueDate || expense.date, date = raw <= asOf ? addDays(asOf, 1) : raw;
-      addFlow(`payable:${expense.id}`, date, expense.description || expense.supplier || 'Proveedor pendiente', -cents(expenseCashAmount(expense)), 'payable');
+      addFlow(`payable:${expense.id}`, date, expense.description || expense.supplier || 'Proveedor pendiente', -cents(expenseOutstanding(expense, '9999-12-31')), 'payable');
     }
   }
   for (const record of taxRecords) {
     if (record.paymentStatus === 'paid') for (const movement of taxCashMovements(record)) addFlow(`tax:${record.id}`, movement.date, `Modelo ${record.model || ''}`, -cents(movement.amount), 'recorded-tax');
     else if (record.paymentStatus === 'pending') addFlow(`tax:${record.id}`, record.date <= asOf ? addDays(asOf, 1) : record.date, `Modelo ${record.model || ''} pendiente`, -cents(record.amount), 'payable-tax');
   }
+  const bankActuals = bankForecastActuals(sourceState), bankExpenseIds = new Set([...bankActuals.values()].flatMap(entry => [...entry.expenseIds]));
   const recordById = new Map(), linkedRecords = [
     ...expenses.filter(record => ['paid', 'pending'].includes(record.paymentStatus)).map(record => ({ type: 'expense', record })),
     ...taxRecords.filter(record => ['paid', 'pending'].includes(record.paymentStatus) || record.paymentStatus === 'included'
@@ -182,6 +184,7 @@ export function planningProjection(state, input, { today = todayISO() } = {}) {
     ...documents.filter(record => record.kind === 'quote' && record.status === 'accepted').map(record => ({ type: 'quote', record })),
   ];
   for (const entry of linkedRecords) {
+    if (entry.type === 'expense' && bankExpenseIds.has(entry.record.id)) continue;
     const record = entry.type === 'quote' ? documents.find(doc => doc.kind === 'invoice' && ISSUED.has(doc.status) && doc.quoteId === entry.record.id)
       || { ...entry.record, date: settings.collectionDates[entry.record.id] || entry.record.date }
       : entry.type === 'tax' && entry.record.paymentStatus === 'included' ? expenses.find(expense => expense.id === entry.record.linkedExpenseId) : entry.record;
@@ -191,7 +194,9 @@ export function planningProjection(state, input, { today = todayISO() } = {}) {
   const occurrences = horizon > asOf ? expandForecast(planning.items, { from: addDays(asOf, 1), to: horizon }).filter(row => !occurrenceLinked(row, recordById)) : [];
   let forecastCashIn = ZERO, forecastCashOut = ZERO, forecastProfitCost = ZERO, forecastProfitIncome = ZERO, forecastInputVAT = ZERO, forecastOutputVAT = ZERO;
   for (const row of occurrences) {
-    const a = forecastAmounts(row), income = row.kind === 'income';
+    const remaining = positive(cents(row.amountGross) - cents(bankForecastAmount(bankActuals, row)));
+    if (!remaining) continue;
+    const a = forecastAmounts({ ...row, amountGross: euros(remaining) }), income = row.kind === 'income';
     if (income) forecastCashIn += a.gross; else forecastCashOut += a.gross;
     addFlow(`forecast:${row.id}`, row.date, row.label, income ? a.gross : -a.gross, 'forecast', { itemId: row.itemId, treatment: row.treatment });
     if (dateIn(row.date, yearFrom, yearTo)) {

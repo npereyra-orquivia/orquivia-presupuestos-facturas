@@ -78,9 +78,65 @@ export function expenseCashAmount(expense) {
 
 /** A receipt may have an advance and a later refund on separate real bank dates. */
 export function expenseCashMovements(expense) {
-  if (expense.paymentStatus !== 'paid') return [];
-  const movements = expense.cashMovements ?? [{ date: expense.paidDate, amount: expenseCashAmount(expense) }];
+  if (!['paid', 'pending'].includes(expense.paymentStatus)) return [];
+  const movements = expense.cashMovements ?? (expense.paymentStatus === 'paid' ? [{ date: expense.paidDate, amount: expenseCashAmount(expense) }] : []);
   return movements.filter((entry) => validDate(entry.date)).map((entry) => ({ ...entry, expenseId: expense.id }));
+}
+
+export function expensePaymentLabel(expense) {
+  if (expense.kind === 'credit') return expense.paymentStatus === 'paid' ? 'Reembolsado' : 'Reembolso pendiente';
+  if (expense.paymentStatus === 'paid') return 'Pagado';
+  return expense.cashMovements?.length ? 'Pago parcial' : 'Pendiente';
+}
+
+/** Signed amount still due after the real payments recorded through the cutoff. */
+export function expenseOutstanding(expense, asOf = todayISO()) {
+  if (!validDate(asOf)) throw new Error('La fecha de corte no es válida.');
+  const movements = expenseCashMovements(expense);
+  if (expense.paymentStatus === 'paid') {
+    return euros(movements.filter(({ date }) => date > asOf).reduce((sum, { amount }) => sum + cents(amount), 0n));
+  }
+  if (expense.paymentStatus !== 'pending') return 0;
+  const applied = movements.filter(({ date }) => date <= asOf).reduce((sum, { amount }) => sum + cents(amount), 0n);
+  return euros(cents(expenseCashAmount(expense)) - applied);
+}
+
+function originalSupplierSchedule(expense, fallback) {
+  const date = [expense.originalDueDate, expense.dueDate, fallback].find(validDate);
+  return date ? { originalDueDate: date } : {};
+}
+
+export function rescheduleSupplierPayment(expense, nextDueDate) {
+  if (expense.paymentStatus !== 'pending') throw new Error('El gasto ya está liquidado.');
+  const dueDate = nextDueDate == null || nextDueDate === '' ? null : nextDueDate;
+  if (dueDate !== null && !validDate(dueDate)) throw new Error('Indica una fecha prevista de pago válida.');
+  return { ...expense, ...originalSupplierSchedule(expense, dueDate), dueDate };
+}
+
+/** Match one confirmed bank payment with an existing outstanding expense. */
+export function applySupplierPayment(expense, { id, date, amount, reference = '', nextDueDate }, today = todayISO()) {
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Error('El identificador del pago no es válido.');
+  if (!validDate(date) || !validDate(today) || date > today) throw new Error('Indica la fecha real del pago, sin fechas futuras.');
+  requireDecimal(amount);
+  const payment = cents(amount);
+  if (payment <= 0n || payment > MAX_MONEY_CENTS || Number(String(amount).replace(',', '.')) !== euros(payment)) throw new Error('Indica un importe positivo con un máximo de dos decimales.');
+  if (typeof reference !== 'string' || reference.length > 240) throw new Error('La referencia del pago no es válida.');
+  const previous = expense.cashMovements ?? [];
+  const existing = previous.find((entry) => entry.id === id);
+  if (existing) {
+    if (existing.date === date && cents(existing.amount) === payment && (existing.reference || '') === reference) return expense;
+    throw new Error('El identificador ya corresponde a otro pago.');
+  }
+  if (expense.kind === 'credit' || expense.paymentStatus !== 'pending') throw new Error('Selecciona un gasto pendiente de pago.');
+  if (previous.length >= 100) throw new Error('El gasto ya tiene el máximo de 100 movimientos.');
+  const remaining = cents(expenseOutstanding(expense, '9999-12-31'));
+  if (payment > remaining) throw new Error('El importe supera lo que queda pendiente de pago.');
+  const cashMovements = [...previous, { id, date, amount: euros(payment), reference }];
+  const updated = { ...expense, ...originalSupplierSchedule(expense), cashMovements };
+  if (payment < remaining) {
+    return nextDueDate === undefined ? updated : rescheduleSupplierPayment(updated, nextDueDate);
+  }
+  return { ...updated, paymentStatus: 'paid', paidDate: cashMovements.reduce((last, entry) => entry.date > last ? entry.date : last, date), dueDate: null };
 }
 
 /** Filing does not prove a bank payment. Linked supplier payments are counted once. */
@@ -226,8 +282,7 @@ export function cashSummary(state, asOf = todayISO()) {
   const pendingInvoices = invoices.filter((invoice) => invoice.date <= asOf && invoice.paymentReviewNeeded !== true);
   const pendingReceivablesCents = pendingInvoices.reduce((sum, invoice) => sum + cents(outstanding(invoice, allPayments)), 0n);
   const pendingExpensesCents = (state?.expenses ?? []).filter((expense) => expense.date <= asOf)
-    .reduce((sum, expense) => sum + (expense.paymentStatus === 'pending' ? cents(expenseCashAmount(expense))
-      : expenseCashMovements(expense).filter((entry) => entry.date > asOf).reduce((remaining, entry) => remaining + cents(entry.amount), 0n)), 0n);
+    .reduce((sum, expense) => sum + cents(expenseOutstanding(expense, asOf)), 0n);
   const openingCents = configured ? cents(company.openingBalance) : 0n;
   const pendingTaxCents = (state?.taxRecords ?? []).filter((record) => record.date <= asOf)
     .reduce((sum, record) => sum + (record.paymentStatus === 'pending' ? positiveCents(record.amount)
@@ -269,8 +324,7 @@ export function reportCSV(state, period) {
     expense.supplierTaxId ?? '', expense.description,
     expense.vatReviewNeeded ? '' : decimalCSV(expense.amounts.base), expense.vatReviewNeeded ? '' : decimalCSV(expense.amounts.vatAmount), '0,00',
     decimalCSV(expense.amounts.total), expense.vatReviewNeeded ? '' : decimalCSV(expense.amounts.vatDeductibleAmount),
-    expense.kind === 'credit' ? (expense.paymentStatus === 'paid' ? 'Reembolsado' : 'Reembolso pendiente')
-      : (expense.paymentStatus === 'paid' ? 'Pagado' : 'Pendiente'), expense.paidDate ?? '', expense.notes ?? '',
+    expensePaymentLabel(expense), expense.paidDate ?? '', expense.notes ?? '',
     (expense.attachments ?? []).map((attachment) => attachment.name).join(' | '), expenseNeedsReview(expense) ? 'Sí' : 'No',
     expenseVATLabel(expense), decimalCSV(expense.amounts.additionalAmount ?? 0),
     decimalCSV(expenseCashAmount(expense)), expenseCashMovements(expense).map((entry) =>

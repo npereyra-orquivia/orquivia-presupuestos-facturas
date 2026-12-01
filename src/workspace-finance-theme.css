@@ -1,0 +1,387 @@
+/* Keep shared financial surfaces in the workspace palette while retaining
+   the colors that distinguish categories, forecasts and warnings. */
+.planning-page,
+.planning-page[data-planning-page="forecast"],
+.distribution-page {
+  color: var(--workspace-ink);
+  gap: 18px;
+  font-size: 13px;
+}
+
+.planning-page[data-planning-page="forecast"] {
+  --forecast-purple: var(--workspace-accent);
+  --forecast-soft: var(--workspace-muted);
+  --forecast-ink: var(--workspace-ink);
+  --forecast-border: var(--workspace-line);
+}
+
+.distribution-page {
+  --dist-ink: var(--workspace-ink);
+  --dist-muted: var(--workspace-muted);
+  --dist-purple: var(--workspace-accent);
+  --dist-border: var(--workspace-line);
+  --dist-surface: var(--workspace-soft);
+}
+
+:is(.planning-page, .distribution-page) h1,
+.forecast-heading h1 {
+  color: var(--workspace-ink);
+  font-size: var(--workspace-title-size, 27px);
+  letter-spacing: -.025em;
+}
+
+:is(.planning-page, .distribution-page) h2,
+.cash-activity-header h2,
+.cash-activity.is-compact .cash-activity-header h2 {
+  color: var(--workspace-ink);
+  font-size: 16px;
+  letter-spacing: -.015em;
+}
+
+:is(.planning-page, .distribution-page) h3 { font-size: 14px; }
+
+.planning-page .page-heading p,
+.planning-page .forecast-heading p,
+.dist-heading p,
+.planning-page .card-header p,
+.dist-panel-heading p {
+  color: var(--workspace-muted);
+  font-size: 13px;
+}
+
+:is(.planning-page, .distribution-page) :is(.button, .text-button) { font-size: 12px; }
+
+.planning-page .button { min-height: var(--workspace-control-height, 36px); }
+
+:is(.planning-page, .distribution-page) .field > span { font-size: 12px; }
+
+:is(.planning-page, .distribution-page) .field :is(input:not([type="range"]), select, textarea) {
+  color: var(--workspace-ink);
+  border-color: var(--workspace-line);
+  font-size: 13px;
+}
+
+:is(.planning-page, .distribution-page) .field :is(input:not([type="range"]), select) {
+  min-height: var(--workspace-control-height, 36px);
+}
+
+.planning-page[data-planning-page="forecast"] .button.primary:hover,
+.distribution-page .button.primary:hover { background: color-mix(in srgb, var(--workspace-accent), black 12%); }
+
+.planning-page[data-planning-page="forecast"] .button.secondary,
+.distribution-page .button.secondary {
+  color: var(--workspace-ink);
+  background: var(--workspace-surface);
+  border-color: var(--workspace-line);
+}
+
+.planning-page[data-planning-page="forecast"] .button.secondary:hover,
+.distribution-page .button.secondary:hover { background: var(--workspace-soft); }
+
+.planning-page .eyebrow,
+.forecast-section-kicker,
+.forecast-vat .forecast-section-kicker { color: var(--workspace-muted); font-size: 10px; }
+
+.forecast-year-label,
+.dist-heading-icon {
+  color: var(--workspace-accent);
+  background: var(--workspace-accent-soft);
+}
+
+.forecast-year-label { padding: 8px 12px; font-size: 12px; }
+
+.planning-tabs a { color: var(--workspace-muted); font-size: 13px; padding: 7px 12px; }
+.planning-tabs a[aria-current="page"] { color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+.planning-tabs a:hover { background: var(--workspace-soft); }
+
+.planning-banner:not(.is-error, .is-review),
+.planning-suggestion,
+.planning-shared-note,
+.planning-cash-position,
+.planning-person-summary,
+.planning-scenario-effect {
+  color: var(--workspace-ink);
+  background: var(--workspace-soft);
+}
+
+.planning-metric,
+.forecast-quick,
+.forecast-treasury,
+.forecast-vat,
+.forecast-matrix,
+.dist-panel,
+.dist-controls,
+.dist-settings {
+  background: var(--workspace-surface);
+  border-color: var(--workspace-line);
+}
+
+.planning-page[data-planning-page="forecast"] :is(.planning-detail, .planning-editor) { border-color: var(--workspace-line); }
+.planning-page[data-planning-page="forecast"] .planning-detail > summary { color: var(--workspace-ink); }
+.planning-page[data-planning-page="forecast"] .planning-detail-copy { color: var(--workspace-muted); }
+
+:is(.planning-metric > span, .planning-metric > small, .planning-banner p, .planning-section-copy, .planning-suggestion p,
+    .planning-item p, .planning-page .field-hint, .planning-detail-copy, .planning-collection-row span, .planning-method-list,
+    .forecast-cash-now span, .forecast-quick .field > span, .forecast-quick-foot, .forecast-matrix-top p,
+    .forecast-legend, .forecast-row-meta, .forecast-matrix-bottom, .forecast-treasury-copy p, .forecast-profit-note > p,
+    .forecast-vat-copy > p, .forecast-vat-breakdown dt, .forecast-vat-help, .forecast-vat-calculation,
+    .forecast-vat-calculation :is(p, dt), .forecast-cutoff-help, .dist-chart-hint, .dist-limit, .dist-operation-note,
+    .dist-settings-copy, .dist-advanced-shared, .dist-baseline-note, .dist-scenario-notes details,
+    .distribution-page .field-hint, .dist-load-hint, .dist-no-values, .dist-summary-save p, .dist-summary-extra p) {
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+
+.planning-metric > strong,
+.forecast-cash-now strong,
+.forecast-closing > strong,
+.forecast-vat-amount > strong,
+.dist-summary-row.is-main strong {
+  color: var(--workspace-ink);
+  font-size: clamp(18px, 2vw, 23px);
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-quick-foot .text-button,
+.forecast-vat-help a,
+.forecast-row-edit:hover,
+.forecast-row-edit > .icon,
+.planning-page .forecast-today { color: var(--workspace-accent); }
+
+.forecast-table-scroll,
+.forecast-chart-scroll,
+.cash-activity-scroll,
+.cash-activity-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: var(--workspace-line) var(--workspace-soft);
+}
+
+.forecast-table { color: var(--workspace-ink); font-size: 13px; }
+.forecast-table :is(th, td) { padding: 10px 12px; border-color: var(--workspace-line); }
+
+.forecast-table thead th,
+.forecast-table thead th:first-child,
+.forecast-table tfoot tr > :is(th, td) {
+  color: var(--workspace-muted);
+  background: var(--workspace-soft);
+  font-size: 12px;
+}
+
+.forecast-table tbody tr > th:first-child { background: var(--workspace-surface); }
+.forecast-table tbody tr:hover > :is(th, td) { background: var(--workspace-soft); }
+.forecast-table .forecast-year-total,
+.forecast-table tbody tr:hover > .forecast-year-total { background: var(--workspace-soft); }
+.forecast-table .forecast-year-total,
+.forecast-row-label,
+.forecast-row-edit,
+.forecast-actual,
+.forecast-cell-total { color: var(--workspace-ink); }
+.forecast-row-label,
+.forecast-row-edit,
+.forecast-cell-total { font-size: 13px; }
+
+.forecast-kind-mark { background: var(--workspace-muted); }
+.forecast-kind-mark.is-income { background: var(--workspace-accent); }
+.forecast-cadence { color: var(--workspace-muted); background: var(--workspace-soft); font-size: 11px; }
+.forecast-zero { color: var(--workspace-muted); }
+.forecast-expected,
+.is-income .forecast-expected,
+.forecast-cell-button:hover .forecast-expected {
+  color: var(--workspace-accent);
+  background: var(--workspace-accent-soft);
+}
+
+.forecast-legend i { background: var(--workspace-ink); }
+.forecast-legend i.is-expected { border-color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+.forecast-legend i.is-line { border-color: var(--workspace-accent); }
+.forecast-table tfoot .forecast-foot-balance > :is(th, td),
+.forecast-table tfoot .forecast-foot-balance > .forecast-year-total {
+  color: var(--workspace-accent);
+  background: var(--workspace-accent-soft);
+  font-size: 13px;
+}
+
+.forecast-matrix-bottom,
+.forecast-cell-dialog,
+.forecast-cell-dialog > header { color: var(--workspace-ink); background: var(--workspace-surface); border-color: var(--workspace-line); }
+.forecast-cell-dialog::backdrop { background: color-mix(in srgb, var(--workspace-ink), transparent 68%); }
+.forecast-cell-dialog h2 { color: var(--workspace-ink); font-size: 17px; }
+.forecast-detail-summary > div { background: var(--workspace-soft); }
+.forecast-detail-summary span,
+.forecast-detail-entries small { color: var(--workspace-muted); }
+.forecast-detail-summary strong,
+.forecast-detail-entries :is(strong, b) { color: var(--workspace-ink); }
+.forecast-detail-status.is-actual { color: var(--workspace-ink); background: var(--workspace-soft); }
+.forecast-detail-status.is-expected,
+.forecast-detail-entries .text-button { color: var(--workspace-accent); }
+.forecast-detail-status.is-expected { background: var(--workspace-accent-soft); }
+
+.forecast-chart-grid,
+.planning-chart-grid,
+.cash-activity-grid { stroke: var(--workspace-line); }
+.forecast-chart-label,
+.planning-chart-label,
+.cash-activity-axis text,
+.cash-activity-month text { fill: var(--workspace-muted); }
+.forecast-chart-line,
+.forecast-chart-point,
+.planning-chart-balance { stroke: var(--workspace-accent); }
+.forecast-chart-point,
+.planning-chart-point { fill: var(--workspace-accent); }
+.forecast-chart-line.is-expected,
+.forecast-chart-point.is-expected { stroke: var(--workspace-muted); }
+.forecast-chart-point.is-expected { fill: var(--workspace-surface); }
+.forecast-closing,
+.forecast-vat-amount { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+.forecast-closing small,
+.forecast-vat-amount :is(span, small),
+.forecast-profit-note > div,
+.forecast-vat-calculation summary { color: var(--workspace-muted); }
+.forecast-profit-note strong,
+.forecast-vat-breakdown dd,
+.forecast-vat-calculation dd { color: var(--workspace-ink); }
+
+.dist-summary {
+  padding: clamp(16px, 2vw, 22px);
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-soft);
+}
+.dist-summary-label { color: var(--workspace-muted); background: var(--workspace-surface); }
+.dist-summary-label.is-current { color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+.dist-chart-legend i.is-tax { background: #51449a; }
+.dist-summary-row,
+.dist-summary-extra span,
+.dist-operation-kind,
+.dist-operation-amount label,
+.dist-operation-amount > span,
+.dist-operation-settings,
+.dist-checkbox,
+.dist-net-value,
+.dist-status:not(.is-dirty) { color: var(--workspace-muted); }
+.dist-summary-row strong,
+.dist-summary-extra strong,
+.dist-notes strong,
+.dist-settings > summary,
+.dist-profile-fiscal > summary,
+.dist-net-value strong { color: var(--workspace-ink); }
+.dist-operation,
+.dist-summary-column,
+.dist-accessible th,
+.dist-accessible td { border-color: var(--workspace-line); }
+.dist-operation-label:focus,
+.dist-person-settings,
+.dist-operation-amount input,
+.dist-accessible th { color: var(--workspace-ink); background: var(--workspace-soft); border-color: var(--workspace-line); }
+.dist-accessible td { color: var(--workspace-ink); }
+.dist-add-button { color: var(--workspace-accent); background: var(--workspace-accent-soft); font-size: 13px; }
+.dist-add-button:hover { background: var(--workspace-soft); }
+.distribution-page .icon-btn { color: var(--workspace-muted); }
+.distribution-page .icon-btn:hover { color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+.distribution-page :is(.oc-select-trigger, .oc-date-trigger),
+.distribution-page .dist-operation-settings .oc-select-trigger { font-size: 13px; border-color: var(--workspace-line); }
+
+.cash-card { background: var(--workspace-surface); border-color: var(--workspace-line); padding: clamp(17px, 2.2vw, 24px); }
+.cash-main h2 { color: var(--workspace-ink); font-size: clamp(20px, 3vw, 25px); }
+.cash-metrics div,
+.quarter-metrics > div,
+.financial-net,
+.financial-cash-bridge,
+.quarter-actions,
+.cash-activity-costs,
+.cash-activity-data,
+.cash-activity-totals,
+.tax-preview { border-color: var(--workspace-line); }
+.quarter-actions,
+.financial-cash-bridge,
+.cash-activity-costs,
+.tax-preview,
+.tax-link-explanation { background: var(--workspace-soft); }
+
+:is(.cash-main p, .cash-metrics small, .cash-footnote, .quarter-metrics span, .quarter-metrics small, .quarter-actions p,
+    .financial-totals span, .financial-totals small, .financial-cash-bridge span:not(.financial-symbol), .financial-explanation,
+    .cash-activity-header p, .cash-activity-totals span, .cash-activity-totals small, .cash-activity-legend span,
+    .cash-activity-note, .cash-activity-cost-heading > span, .cash-activity-cost-label > span, .cash-activity-cost-label small,
+    .cash-activity-no-cost, .report-evaluation-grid span, .report-hint, .report-vat-metrics span, .report-vat-metrics small,
+    .import-summary span, .import-list small, .statement-footnote, .statement-source,
+    .statement-issues small, .statement-metrics span, .statement-metrics small) { color: var(--workspace-muted); }
+
+:is(.cash-metrics strong, .quarter-metrics strong, .financial-totals strong, .financial-cash-bridge strong,
+    .cash-activity-totals strong, .report-evaluation-grid strong, .report-vat-metrics strong, .import-summary strong,
+    .statement-metrics strong) { font-variant-numeric: tabular-nums; }
+
+:is(.cash-metrics strong, .quarter-metrics strong, .financial-totals strong, .cash-activity-totals strong,
+    .report-evaluation-grid strong, .report-vat-metrics strong, .import-summary strong, .statement-metrics strong) {
+  color: var(--workspace-ink);
+  font-size: clamp(18px, 2vw, 22px);
+}
+
+.financial-totals .financial-outflows strong,
+.cash-activity .is-negative { color: #944438; }
+.cash-activity .is-positive { color: var(--workspace-accent); }
+.cash-activity-period { color: var(--workspace-muted); background: var(--workspace-soft); border-color: var(--workspace-line); }
+.cash-activity-data > summary,
+.cash-activity-cost-heading h3,
+.cash-activity-cost-label > strong,
+.cash-activity-data tbody :is(th, td) { color: var(--workspace-ink); }
+.cash-activity-data thead th,
+.statement-table thead th { color: var(--workspace-muted); background: var(--workspace-soft); }
+.cash-activity-data tbody th { background: var(--workspace-surface); }
+.cash-activity-empty { color: var(--workspace-muted); background: var(--workspace-soft); border-color: var(--workspace-line); }
+.cash-activity-empty > span { color: var(--workspace-muted); font-size: 25px; }
+.cash-activity-labels .cash-activity-value { background: var(--workspace-surface); }
+.cash-activity-labels .is-income { color: var(--workspace-accent); }
+.cash-activity-labels .is-cost { color: #944438; }
+.cash-activity-labels .cash-activity-month-label { color: var(--workspace-muted); }
+.cash-activity-grid.is-zero { stroke: var(--workspace-muted); }
+.cash-activity-month:hover .cash-activity-hit,
+.cash-activity-month:focus-visible .cash-activity-hit {
+  fill: color-mix(in srgb, var(--workspace-accent), transparent 94%);
+  stroke: var(--workspace-accent);
+}
+
+.statement-table :is(th, td) { border-color: var(--workspace-line); }
+.statement-row-total,
+.statement-subtotal { background: var(--workspace-accent-soft); }
+.statement-subheading { color: var(--workspace-accent); }
+.statement-section,
+.report-evaluation,
+.quarter-card,
+.tax-register { min-width: 0; }
+.statement-table td > a { overflow-wrap: anywhere; }
+.statement-metric-pending strong { color: #765a2c; }
+
+:is(.receipt-row, .expense-paid-toggle, .expense-details, .expense-cash-evidence, .expense-review-choice,
+    .expense-filter-help, .expense-preview-panel, .expense-receipt-placeholder, .contract-followup) {
+  background: var(--workspace-soft);
+  border-color: var(--workspace-line);
+}
+.expense-quick-form .expense-paid-toggle { background: var(--workspace-soft); border-color: var(--workspace-line); color: var(--workspace-ink); }
+.expense-amount-grid .field > input { color: var(--workspace-ink); font-size: 14px; }
+.receipt-row small,
+.expense-vat-hint,
+.expense-details > summary > small,
+.expense-filter-help,
+.expense-preview-empty,
+.expense-cash-evidence :is(div, p),
+.expense-file-count:not(.is-missing),
+.expense-receipt-placeholder { color: var(--workspace-muted); }
+.expense-preview-heading,
+.expense-editor-layout .expense-receipts,
+.expense-details-body .expense-section { border-color: var(--workspace-line); }
+.expense-details > summary,
+.expense-cash-evidence > strong,
+.expense-preview-empty h3 { color: var(--workspace-ink); }
+.expense-details > summary:hover { background: var(--workspace-accent-soft); }
+.tax-file-list button { color: var(--workspace-ink); background: var(--workspace-surface); border-color: var(--workspace-line); }
+.tax-file-list button.is-selected { color: var(--workspace-accent); background: var(--workspace-accent-soft); border-color: var(--workspace-accent); }
+.tax-link-explanation { color: var(--workspace-muted); }
+
+@media (max-width: 680px) {
+  :is(.planning-page, .distribution-page) h1,
+  .forecast-heading h1 { font-size: var(--workspace-title-size, 23px); }
+  .forecast-table :is(th, td) { padding: 9px 10px; }
+  .cash-activity-data :is(th, td) { padding-block: 10px; }
+  .statement-table :is(th, td) { padding: 10px 14px; }
+}

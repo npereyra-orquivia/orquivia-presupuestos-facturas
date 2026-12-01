@@ -30,7 +30,7 @@ export function personalPage({ profile, user, photoUrl, mode, loading, error, de
   const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${n.hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
   const capability = device?.capability;
   const deviceMessage = deviceMessageFor(device, cloud);
-  return `<div class="page-heading"><div><div class="eyebrow">TU ZONA PERSONAL</div><h1>Tu espacio, a tu manera.</h1><p>Tu foto, tu cuenta y los avisos que te ayudan a estar al día.</p></div></div>
+  return `<div class="page-heading"><div><h1>Mi espacio</h1></div></div>
     ${error ? `<div class="note-banner">${icon('info')}<p>${esc(error)}</p><button class="text-button" data-action="reload-personal">Volver a cargar</button></div>` : ''}
     <div class="personal-grid"><div class="personal-identity"><section class="card personal-profile"><div class="card-header"><div><h2>Así te ve tu espacio</h2><p>Tu perfil es personal y no cambia los datos de Orquivia.</p></div></div>
       <form id="profile-form"><fieldset ${blocked ? 'disabled' : ''}><div class="profile-photo-row"><span id="profile-photo-preview">${avatarMarkup(name, photoUrl, 'large')}</span><div><strong>${esc(name)}</strong><p>${esc(user?.email || 'Perfil de prueba')}</p><div class="photo-actions"><label class="button secondary">${icon('upload')}Cambiar foto<input id="profile-photo" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp"></label><button class="text-button" type="button" id="remove-profile-photo" ${!photoUrl ? 'hidden' : ''}>Quitar foto</button></div></div></div>

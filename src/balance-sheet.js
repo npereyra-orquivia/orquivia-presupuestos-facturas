@@ -1,5 +1,5 @@
 import { totals } from './domain.js';
-import { cashSummary, expenseCashAmount, expenseCashMovements } from './expenses.js';
+import { cashSummary, expenseOutstanding } from './expenses.js';
 import { statementCents as cents, statementEuros as euros, statementValidDate as validDate, statementRecords } from './profit-loss.js';
 
 const ISSUED = new Set(['issued', 'paid', 'partial', 'overdue']);
@@ -48,14 +48,11 @@ export function balanceSheetReport(state, { asOf } = {}, { bankBalance, bankSour
   for (const expense of expenses) {
     if (!validDate(expense.date)) throw new Error('Un gasto no tiene fecha válida.');
     if (!through(expense.date)) continue;
-    let remaining;
-    if (expense.paymentStatus === 'pending') remaining = cents(expenseCashAmount(expense));
-    else if (expense.paymentStatus === 'paid') {
-      // Future instalments/refunds remain open at a historical closing date.
-      remaining = expenseCashMovements(expense).filter(movement => movement.date > asOf)
-        .reduce((sum, movement) => sum + cents(movement.amount), 0n);
-      if (!validDate(expense.paidDate)) pending.push({ id: `${expense.id}:payment-date`, recordId: expense.id, label: `Revisar la fecha de pago de ${expense.description || 'un gasto'}.`, amount: expense.total });
-    } else throw new Error('El estado de pago de un gasto no es válido.');
+    if (!['paid', 'pending'].includes(expense.paymentStatus)) throw new Error('El estado de pago de un gasto no es válido.');
+    const remaining = cents(expenseOutstanding(expense, asOf));
+    if (expense.paymentStatus === 'paid' && !validDate(expense.paidDate)) {
+      pending.push({ id: `${expense.id}:payment-date`, recordId: expense.id, label: `Revisar la fecha de pago de ${expense.description || 'un gasto'}.`, amount: expense.total });
+    }
     if (remaining > 0n) payables += remaining;
     else if (remaining < 0n) supplierRefunds -= remaining;
   }

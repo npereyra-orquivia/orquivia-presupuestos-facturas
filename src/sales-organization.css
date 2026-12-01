@@ -1,0 +1,51 @@
+.sales-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 253px), 1fr)); gap: 14px; align-items: stretch; }
+.sales-project { min-width: 0; display: flex; flex-direction: column; padding: 14px 15px 11px; }
+.sales-project:hover { border-color: #bacdc1; }
+.sales-project-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.sales-project-marker { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; color: var(--workspace-accent); background: #e6efe9; }
+.sales-project-marker .icon { width: 17px; height: 17px; }
+.sales-project-header .icon-btn { width: 30px; height: 30px; }
+.sales-project-header .icon-btn .icon { width: 14px; height: 14px; }
+.sales-project-identity { flex: 1; min-width: 0; }
+.sales-project-identity h2 { margin: 0; }
+.sales-project-open { display: flex; justify-content: space-between; width: 100%; gap: 8px; padding: 0; align-items: center; color: var(--workspace-ink); text-align: left; }
+.sales-project-open span { min-width: 0; overflow-wrap: anywhere; }
+.sales-project-open .icon { width: 14px; height: 14px; color: var(--workspace-accent); }
+.sales-project-open:hover { color: var(--workspace-accent); text-decoration: underline; text-underline-offset: 3px; }
+.sales-project-identity p, .sales-project-dates { color: var(--workspace-muted); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+.sales-project-dates { display: flex; align-items: center; gap: 6px; margin-block: 10px 0; font-size: 11px; }
+.sales-project-dates .icon { width: 13px; height: 13px; }
+.sales-project-counts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 12px 0 0; padding: 9px 10px 8px; border-radius: 7px; background: var(--workspace-soft); }
+.sales-project-counts dt { font-size: 10px; color: var(--workspace-muted); overflow-wrap: anywhere; }
+.sales-project-counts dd { margin: 1px 0 0; font-size: 15px; color: var(--workspace-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.sales-project-actions { display: flex; padding-top: 8px; }
+.sales-project-actions .text-button { display: inline-flex; gap: 4px; align-items: center; min-height: 28px; padding-inline: 0; }
+.sales-project-actions .icon { width: 13px; height: 13px; }
+
+.sales-organization-fields { margin-block: 13px 15px; padding: 12px; border: 1px solid var(--border); border-radius: 7px; }
+.sales-organization-fields[hidden], .sales-new-category[hidden] { display: none; }
+.sales-organization-fields .form-grid { align-items: start; }
+.sales-category-field { min-width: 0; }
+.sales-category-field > .text-button { margin-top: 6px; white-space: normal; text-align: left; }
+.sales-new-category { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 9px; margin-top: 8px; }
+.sales-new-category > label { flex: 1 1 13rem; min-width: 0; }
+.sales-new-category > .button { min-height: 31px; padding: 5px 8px; }
+.sales-new-category > .text-button { min-height: 30px; }
+.sales-new-category > p { width: 100%; margin-top: 0; }
+
+@media (max-width: 680px) {
+  .sales-project { padding: 13px; }
+  .sales-organization-fields .form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+
+.sales-project-link-scroll { max-height: min(390px, 44dvh); overflow: auto; margin-block: 12px; }
+.sales-project-link-scroll details { border: 1px solid var(--workspace-line); border-radius: 8px; margin-block: 6px; }
+.sales-project-link-scroll summary { padding: 9px 11px; cursor: pointer; font-size: 13px; font-weight: 640; }
+.sales-project-link-scroll summary small { margin-inline-start: 4px; color: var(--workspace-muted); font-weight: 500; }
+.sales-project-link-scroll .settings-copy { padding: 10px 12px; }
+.sales-project-link-row { display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 8px; padding: 8px 11px; border-top: 1px solid var(--workspace-line); font-size: 12px; }
+.sales-project-link-row[hidden] { display: none; }
+.sales-project-link-row input { accent-color: var(--workspace-accent); }
+.sales-project-link-row > span { overflow-wrap: anywhere; min-width: 0; }
+.sales-project-link-row small { display: block; color: var(--workspace-muted); }
+.sales-project-link-row > strong { font-variant-numeric: tabular-nums; }

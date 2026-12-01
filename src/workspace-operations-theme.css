@@ -1,0 +1,367 @@
+/* Shared surfaces for document workflows and administration. The document
+   preview and mail signature keep their own typography and colors. */
+
+.list-toolbar:has(#search) {
+  padding: clamp(12px, 2vw, 21px);
+  gap: 12px;
+}
+
+.list-toolbar:has(#search) .search-box {
+  flex: 1 1 238px;
+  min-width: 0;
+  max-width: 380px;
+  background: var(--workspace-surface);
+  border-color: var(--workspace-line);
+  color: var(--workspace-muted);
+}
+
+.list-toolbar:has(#search) .search-box:focus-within {
+  border-color: var(--workspace-accent);
+  outline: 2px solid var(--workspace-accent-soft);
+  outline-offset: 1px;
+}
+
+.list-toolbar:has(#search) .search-box input {
+  color: var(--workspace-ink);
+  font-size: 13px;
+}
+
+.list-toolbar:has(#search) .search-box input::placeholder,
+.invoice-delivery-filter > span {
+  color: var(--workspace-muted);
+}
+
+.list-toolbar:has(#search) ~ .tabs {
+  padding-inline: clamp(12px, 2vw, 21px);
+  gap: 17px;
+  box-shadow: inset 0 -1px 0 var(--workspace-line);
+  scrollbar-width: thin;
+}
+
+.list-toolbar:has(#search) ~ .tabs button {
+  color: var(--workspace-muted);
+  padding-block: 10px 12px;
+  font-size: 12px;
+}
+
+.list-toolbar:has(#search) ~ .tabs button.selected {
+  color: var(--workspace-accent);
+  font-weight: 650;
+}
+
+.list-toolbar:has(#search) ~ .tabs button.selected::after {
+  background: var(--workspace-accent);
+}
+
+.list-toolbar:has(#search) ~ .tabs span,
+.count-chip {
+  border-color: var(--workspace-line);
+  background: var(--workspace-soft);
+  color: var(--workspace-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.list-toolbar:has(#search) ~ .table-scroll {
+  scrollbar-width: thin;
+}
+
+.list-toolbar:has(#search) ~ .table-scroll table { min-width: 535px; }
+.list-toolbar:has(.invoice-delivery-filter) ~ .table-scroll table { min-width: 660px; }
+
+.list-toolbar:has(#search) ~ .table-scroll :is(th, td),
+.documents-card .table-scroll :is(th, td) {
+  padding-inline: clamp(12px, 1.8vw, 21px);
+}
+
+:is(.list-toolbar:has(#search) ~ .table-scroll, .documents-card .table-scroll) td:is(.amount, .date-cell) {
+  font-variant-numeric: tabular-nums;
+}
+
+.list-toolbar:has(#search) ~ .table-footer {
+  background: var(--workspace-soft);
+  border-top: 1px solid var(--workspace-line);
+  color: var(--workspace-muted);
+  padding: 11px clamp(12px, 2vw, 21px);
+  font-size: 11px;
+}
+
+.list-toolbar:has(#search) ~ .table-footer > span {
+  color: inherit;
+  font-size: inherit;
+}
+
+.doc-link .doc-icon {
+  width: 30px;
+  height: 32px;
+  background: var(--workspace-soft);
+  border: 1px solid var(--workspace-line);
+  color: var(--workspace-muted);
+  flex: none;
+}
+
+.doc-link .doc-icon.invoice { color: var(--workspace-accent); }
+.doc-link strong { color: var(--workspace-ink); font-size: 13px; font-weight: 600; }
+.doc-link:hover strong { color: var(--workspace-accent); }
+.doc-link small, .date-cell { color: var(--workspace-muted); font-size: 11px; }
+.doc-link small { white-space: normal; overflow-wrap: anywhere; }
+.table-scroll td.amount { color: var(--workspace-ink); font-size: 12px; }
+
+.badge {
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: var(--workspace-soft);
+  color: var(--workspace-muted);
+  font-size: 10px;
+  font-weight: 580;
+  line-height: 1.3;
+}
+
+.badge i { background: currentColor; }
+.badge:is(.ready, .sent, .neutral, .unknown) { background: var(--workspace-soft); color: var(--workspace-muted); }
+.badge:is(.accepted, .paid) { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+.badge:is(.issued, .partial) { background: #eaf0f3; color: #3a5666; }
+.badge.review { background: #fbf3e3; color: #654812; }
+.badge:is(.overdue, .rejected) { background: #f9ece9; color: #833e33; }
+
+.editor-preview, .detail-paper, .mail-document-preview {
+  background: var(--workspace-soft);
+  border: 1px solid var(--workspace-line);
+}
+
+.preview-label {
+  color: var(--workspace-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .045em;
+}
+
+.editor-fields :is(.field-hint, .editor-help, .concept-label),
+.editor-fields .section-label > span,
+.editor-fields .line-row > label span,
+.contract-followup > p,
+.detail-state p,
+.detail-box p,
+.payment-entry small {
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+
+.editor-fields .section-label h3,
+.detail-box h4 {
+  color: var(--workspace-ink);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.editor-fields .line-row {
+  border-color: var(--workspace-line);
+}
+
+.editor-fields .line-row > label input,
+.editor-fields .line-description textarea {
+  font-size: 12px;
+}
+
+.editor-fields .line-description textarea {
+  background: var(--workspace-soft);
+}
+
+.detail-sidebar .detail-state h3 {
+  color: var(--workspace-ink);
+  font-size: clamp(21px, 2.45vw, 25px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+
+.detail-state p strong, .detail-box p strong { color: var(--workspace-ink); font-weight: 600; }
+.detail-box, .invoice-delivery-panel form, .payment-entry { border-color: var(--workspace-line); }
+.detail-box h4 .icon { color: var(--workspace-accent); }
+.detail-box p strong { font-size: inherit; overflow-wrap: anywhere; }
+
+.client-card,
+.sales-project {
+  min-width: 0;
+  padding: clamp(15px, 2vw, 21px);
+}
+
+.client-head { margin-bottom: 13px; }
+.client-avatar:is(.tone-0, .tone-1, .tone-2, .tone-3) {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 9px;
+  background: var(--workspace-soft);
+  color: var(--workspace-accent);
+}
+
+.client-card h2,
+.sales-project-header h2 {
+  color: var(--workspace-ink);
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.client-card > p,
+.client-contact,
+.sales-project-header p,
+.sales-project-quotes :is(p, small) {
+  color: var(--workspace-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.client-contact { margin-top: 14px; }
+.client-contact span { min-width: 0; overflow-wrap: anywhere; }
+.client-footer {
+  border-color: var(--workspace-line);
+  color: var(--workspace-muted);
+  font-size: 11px;
+  margin-top: 14px;
+  padding-top: 11px;
+}
+
+.client-footer strong,
+.sales-project-quotes li strong {
+  color: var(--workspace-ink);
+  font-weight: 630;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-project-quotes,
+.sales-project-quotes li,
+.sales-organization-fields {
+  border-color: var(--workspace-line);
+}
+
+.sales-project-quotes summary { color: var(--workspace-accent); font-size: 12px; }
+.sales-organization-fields { background: var(--workspace-soft); }
+.sales-new-category > p { color: var(--workspace-muted); }
+
+.alert-item, .upcoming-item, .reminders-layout .alert-item {
+  border-color: var(--workspace-line);
+  padding-block: 13px;
+}
+
+.alert-item strong, .reminders-layout .alert-item strong, .upcoming-item > div > strong {
+  color: var(--workspace-ink);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.alert-item p, .reminders-layout .alert-item p, .upcoming-item p {
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+
+.alert-item small, .reminders-layout .alert-item small, .date-tile small {
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
+
+.alert-icon, .date-tile {
+  background: var(--workspace-soft);
+  border-color: var(--workspace-line);
+  color: var(--workspace-accent);
+}
+
+.date-tile strong { color: var(--workspace-ink); font-variant-numeric: tabular-nums; }
+.calm-state, .empty-state, .empty-state small { color: var(--workspace-muted); }
+.calm-state > .icon { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+.empty-state { padding: clamp(20px, 4vw, 38px) 15px; }
+
+.settings-card { padding: clamp(14px, 2vw, 21px); }
+.settings-card .card-header, .personal-account .card-header { padding: 0 0 15px; }
+.settings-copy, .settings-card .field-hint, .audit-list small, .personal-grid .field-hint {
+  color: var(--workspace-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.audit-list p,
+.settings-card .form-footer,
+.personal-grid .form-footer {
+  border-color: var(--workspace-line);
+}
+
+.personal-profile form, .personal-notifications form, .device-notifications {
+  padding-inline: clamp(15px, 2vw, 21px);
+}
+
+.profile-photo-row strong, .device-status { color: var(--workspace-ink); }
+.profile-photo-row p, .device-notifications > p { color: var(--workspace-muted); font-size: 12px; }
+.notification-master, .device-notifications {
+  background: var(--workspace-soft);
+  border-color: var(--workspace-line);
+}
+
+.device-indicator.active { background: var(--workspace-accent); }
+.operations-health :is(.operations-health-details, .operations-health-evidence > div, .operations-health-details dl > div, .operations-health-verification, .operations-health-restore) {
+  border-color: var(--workspace-line);
+}
+
+.operations-health :is(.operations-health-note, .operations-health-resource > small, .operations-health-files > span,
+  .operations-health-details dd > small, .operations-health-resource > div > span, .operations-health-restore > span,
+  .operations-health-restore > p, .operations-health-verification > p, .operations-health-evidence dd, .operations-health-heading > span) {
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
+
+.operations-health-details > summary { color: var(--workspace-accent); }
+.operations-health-resource meter { accent-color: var(--workspace-accent); }
+.operations-health-restore { background: var(--workspace-soft); }
+
+.record-history,
+.mail-attachment,
+.mail-extra-attachments,
+.mail-related-quotes,
+.mail-related-preview summary {
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-soft);
+  color: var(--workspace-ink);
+}
+
+.record-history summary { font-size: 13px; }
+.record-history :is([data-history-content] > p, .record-history-list small, .record-history-list span, .record-history-mail-fields dt),
+.mail-extra-attachments :is(small, .mail-extra-empty, .mail-extra-total),
+.mail-draft-status,
+.mail-result-state :is(p, small),
+.mail-loading p {
+  color: var(--workspace-muted);
+}
+
+.record-history-list li, .record-history-timeline, .mail-history, .mail-history li, .mail-connection,
+.mail-related-choice, .mail-extra-attachments li, .mail-message-headers {
+  border-color: var(--workspace-line);
+}
+
+.mail-message-preview, .app-update-notice {
+  background: var(--workspace-surface);
+  border-color: var(--workspace-line);
+  color: var(--workspace-ink);
+}
+
+.mail-result-state h2, .mail-loading h2 { font-size: clamp(18px, 2.4vw, 21px); font-weight: 650; }
+.mail-result-state.is-success .mail-result-icon {
+  background: var(--workspace-accent-soft);
+  color: var(--workspace-accent);
+}
+
+.app-update-notice p, .app-update-dismiss { color: var(--workspace-muted); }
+.app-update-dismiss:hover { background: var(--workspace-soft); }
+.access-page { background: var(--workspace-surface); }
+.access-intro, .access-page.is-restoring { background: var(--workspace-soft); }
+.access-intro { border-inline-end: 1px solid var(--workspace-line); }
+.access-intro h1, .access-card h2 { color: var(--workspace-ink); font-weight: 650; letter-spacing: -.025em; }
+.access-intro h1 { font-size: clamp(23px, 3vw, 30px); line-height: 1.2; }
+.access-card h2 { font-size: 21px; }
+.access-intro :is(p, small), .access-card p, .access-card .field-hint { color: var(--workspace-muted); }
+.access-session-spinner { border-color: var(--workspace-line); border-top-color: var(--workspace-accent); }
+
+@media (max-width: 680px) {
+  .list-toolbar:has(#search) { flex-wrap: wrap; gap: 8px; }
+  .list-toolbar:has(#search) .search-box { flex-basis: 100%; max-width: none; }
+  .list-toolbar:has(#search) ~ .tabs { gap: 13px; }
+  .access-intro { border-inline-end: 0; border-block-end: 1px solid var(--workspace-line); }
+}

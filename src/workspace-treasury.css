@@ -1,0 +1,44 @@
+.workspace-treasury { min-width: 0; }
+.treasury-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 7px; }
+.treasury-period { width: 83px; }
+.treasury-cash .card-header { align-items: flex-start; }
+.treasury-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--workspace-line, var(--border));
+}
+.treasury-totals > div { min-width: 0; }
+.treasury-totals > div + div { border-inline-start: 1px solid var(--workspace-line, var(--border)); padding-inline-start: 12px; }
+.treasury-totals span { display: block; color: var(--workspace-muted, #59635d); font-size: 11px; }
+.treasury-totals strong { display: block; margin-top: 6px; color: var(--workspace-ink, #202622); font-size: clamp(17px, 2vw, 23px); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.treasury-scroll { position: relative; overflow-x: auto; scrollbar-width: thin; }
+.treasury-table { width: 100%; min-width: 1055px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.treasury-table :is(th, td) { min-width: 73px; padding: 9px 10px; text-align: end; vertical-align: top; white-space: nowrap; border-bottom: 1px solid var(--workspace-line, var(--border)); }
+.treasury-table th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; min-width: 170px; text-align: start; background: var(--workspace-surface, white); }
+.treasury-table thead th,
+.treasury-table thead th:first-child { background: var(--workspace-soft, #f6f7f6); color: var(--workspace-muted, #59635d); font-size: 11px; }
+.treasury-table thead th[aria-current="date"] { background: var(--workspace-accent-soft, #e8f0eb); color: var(--workspace-accent, #235545); font-weight: 650; }
+.treasury-table tbody th { color: var(--workspace-muted, #59635d); font-size: 11px; }
+.treasury-table td > :is(span, small) { display: block; }
+.treasury-table td > small { margin-top: 3px; color: var(--workspace-accent, #235545); font-size: 10px; }
+.treasury-table tfoot th { color: var(--workspace-ink, #202622); font-weight: 650; font-size: 11px; }
+.treasury-table tfoot tr:last-child > * { background: var(--workspace-accent-soft, #e8f0eb); }
+.treasury-caption { padding: 12px 22px; color: var(--workspace-muted, #59635d); font-size: 11px; }
+.treasury-review { margin-top: 14px; padding: 14px 22px; }
+.treasury-review summary { font-size: 12px; font-weight: 650; cursor: pointer; }
+.treasury-review summary span { margin-inline-start: 4px; color: var(--workspace-muted, #59635d); }
+.treasury-review ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.treasury-review li { display: flex; flex-wrap: wrap; gap: 5px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--workspace-line, var(--border)); font-size: 11px; }
+.treasury-review li > div { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.treasury-review li small { display: block; color: var(--workspace-muted, #59635d); }
+.treasury-review li b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 680px) {
+  .treasury-actions .button { margin-top: 0; }
+  .treasury-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; }
+  .treasury-totals > div:nth-child(odd) { border-inline-start: 0; padding-inline-start: 0; }
+  .treasury-table th:first-child { min-width: 121px; }
+  .treasury-caption, .treasury-review { padding-inline: 14px; }
+}

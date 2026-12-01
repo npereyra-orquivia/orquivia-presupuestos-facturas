@@ -1,0 +1,149 @@
+.project-supplier-offers {
+  min-width: 0;
+  margin-block-start: 14px;
+}
+
+.project-supplier-offers .card-header, .project-supplier-offer-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.project-supplier-offer-group { border-top: 1px solid var(--workspace-line); }
+.project-supplier-offer-group > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  color: var(--workspace-ink);
+  background: #e4eee8;
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  list-style: none;
+}
+.project-supplier-offer-group > summary::-webkit-details-marker { display: none; }
+.project-supplier-offer-group > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid var(--workspace-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin-inline: 1px 3px;
+}
+.project-supplier-offer-group[open] > summary::before { transform: rotate(45deg); }
+.project-supplier-offer-group > summary:hover, .project-supplier-offer-group[open] > summary { background: #dae9df; }
+.project-supplier-offer-group > summary:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: -2px; }
+.project-supplier-offer-group > summary small { color: var(--workspace-muted); font-weight: 500; }
+
+.project-supplier-offer-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(88px, .75fr) minmax(0, 1fr) 82px 108px;
+  align-items: start;
+  gap: 12px;
+  padding-inline: 16px;
+}
+
+.project-supplier-offer-head {
+  padding-block: 8px;
+  background: var(--workspace-soft);
+  color: var(--workspace-muted);
+  font-size: 11px;
+  font-weight: 580;
+  border-top: 1px solid var(--workspace-line);
+}
+
+.project-supplier-offer-list { margin: 0; padding: 0; list-style: none; }
+.project-supplier-offer { padding-block: 10px; border-top: 1px solid var(--workspace-line); }
+.project-supplier-offer-price { font-variant-numeric: tabular-nums; }
+.project-supplier-offer-person strong, .project-supplier-offer-price strong { color: var(--workspace-ink); font-size: 13px; font-weight: 650; }
+.project-supplier-offer-person, .project-supplier-offer-price, .project-supplier-offer-logistics { overflow-wrap: anywhere; min-width: 0; }
+.project-supplier-offer-person small, .project-supplier-offer-logistics time { display: block; margin-top: 2px; }
+.project-supplier-offer-person small, .project-supplier-offer-price small, .project-supplier-offer-logistics time { color: var(--workspace-muted); font-size: 11px; }
+.project-supplier-offer-logistics { font-size: 12px; }
+.project-supplier-offer-status > span {
+  display: inline-block;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--workspace-muted);
+  background: var(--workspace-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+.project-supplier-offer-status .is-selected { color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+.project-supplier-offer-actions { display: grid; justify-items: end; gap: 4px; }
+.project-supplier-offer-actions .text-button { padding: 1px 0; font-size: 11px; text-align: right; }
+.project-supplier-offer-empty { padding: 0 16px 14px; color: var(--workspace-muted); font-size: 12px; }
+.project-supplier-offer-notes { margin: 5px 16px 0; color: var(--workspace-muted); font-size: 12px; }
+.project-supplier-offer-notes > summary { cursor: pointer; color: var(--workspace-accent); }
+.project-supplier-offer-notes > dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px 20px;
+  padding: 10px 12px;
+  margin: 8px 0 3px;
+  border-radius: 6px;
+  background: var(--workspace-soft);
+}
+.project-supplier-offer-notes dt { color: var(--workspace-ink); font-weight: 650; }
+.project-supplier-offer-notes dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-supplier-offer-notes-fields { margin-top: 10px; }
+.project-supplier-offer-tags {
+  min-width: 0;
+  padding: 10px 12px 12px;
+  margin: 12px 0 0;
+  border: 1px solid var(--workspace-line);
+  border-radius: 6px;
+}
+.project-supplier-offer-tags legend { padding-inline: 4px; color: var(--workspace-ink); font-size: 12px; font-weight: 650; }
+.project-supplier-offer-tag-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-block-end: 10px;
+  padding: 2px;
+}
+.project-supplier-offer-tag-option {
+  position: relative;
+  max-width: 100%;
+  cursor: pointer;
+}
+.project-supplier-offer-tag-option > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+.project-supplier-offer-tag-option > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 8px;
+  color: #355347;
+  background: #edf3ee;
+  border: 1px solid #d5e0d8;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 640;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.project-supplier-offer-tag-option:hover > span { background: #e3eee6; }
+.project-supplier-offer-tag-option > input:checked + span { background: #2f5c46; border-color: #2f5c46; color: white; }
+.project-supplier-offer-tag-option > input:checked + span::before { content: ''; width: 7px; height: 4px; transform: translateY(-1px) rotate(-45deg); border: solid currentColor; border-width: 0 0 1.5px 1.5px; }
+.project-supplier-offer-tag-option > input:focus-visible + span { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
+
+@media (max-width: 650px) {
+  .project-supplier-offer-head { display: none; }
+  .project-supplier-offer-columns { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .project-supplier-offer-price, .project-supplier-offer-status { justify-self: end; }
+  .project-supplier-offer-actions { grid-column: 1 / -1; display: flex; justify-content: flex-start; gap: 14px; }
+  .project-supplier-offer-actions .text-button { min-height: 28px; }
+}
