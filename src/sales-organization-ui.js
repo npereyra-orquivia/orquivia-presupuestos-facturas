@@ -42,7 +42,8 @@ export function salesProjectsPage(state, { dateLabel = displayDate } = {}) {
     ${projects.length ? `<div class="sales-projects">${[...projects].sort(compareNames).map(project => {
       const links = linksByProject.get(project.id) || [];
       const label = links.length === 1 ? '1 presupuesto' : `${links.length} presupuestos`;
-      return `<article class="card sales-project"><div class="sales-project-header"><div><h2>${esc(project.name)}</h2>
+      return `<article class="card sales-project"><div class="sales-project-header"><div><h2>
+        <button class="sales-project-open" type="button" data-action="open-project" data-id="${esc(project.id)}" aria-label="Abrir proyecto ${esc(project.name)}">${esc(project.name)} ${icon('chevron')}</button></h2>
         <p>${esc(clients.get(project.clientId) || 'Cliente por revisar')} · ${esc(dateLabel(project.startDate))}${project.endDate ? ` – ${esc(dateLabel(project.endDate))}` : ''}</p></div>
         <div class="sales-project-actions">${workButton('Editar', 'edit-project', project.id)}${workButton('Nuevo presupuesto', 'new-project-quote', project.id)}</div></div>
         <details class="sales-project-quotes"><summary>${label}</summary>${links.length ? `<ul>${links.sort((a, b) => b.quote.date.localeCompare(a.quote.date)).map(({ quote, category }) => {

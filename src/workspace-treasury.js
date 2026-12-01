@@ -138,6 +138,7 @@ export function workspaceTreasuryPage(state, { today = todayISO() } = {}) {
         <label class="field treasury-period"><span>Año</span><select data-treasury-year data-native-control>${treasuryYears(state, today)
           .map(value => `<option value="${value}"${year === value ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
         <button type="button" class="button secondary" data-action="opening-balance">${icon('edit')}Saldo inicial</button>
+        <button type="button" class="button secondary" data-nav="bank">Conciliación ${icon('arrow')}</button>
         <button type="button" class="button secondary" data-nav="forecast">Ver previsión ${icon('arrow')}</button>
       </div></div>
     <div data-treasury-output>${renderReport(workspaceTreasuryReport(state, { today, year }))}</div>

@@ -1,4 +1,8 @@
 const limits = { projects: 500, incomeCategories: 200, quoteLinks: 10000 };
+const directLinks = [
+  { key: 'invoiceLinks', idField: 'invoiceId', recordField: 'invoices' },
+  { key: 'expenseLinks', idField: 'expenseId', recordField: 'expenses' },
+];
 const fields = {
   projects: ['id', 'name', 'clientId', 'startDate', 'endDate'],
   incomeCategories: ['id', 'name'],
@@ -22,8 +26,12 @@ export function salesOrganization(state) {
 export function salesOrganizationErrors(state) {
   if (!Object.hasOwn(state, 'salesOrganization')) return [];
   const value = state.salesOrganization;
-  if (!shape(value, ['version', ...Object.keys(limits)]) || value.version !== 1 || Object.entries(limits).some(([key, max]) =>
-    !Array.isArray(value[key]) || value[key].length > max)) return ['La organización de ventas no tiene el formato esperado.'];
+  if (!shape(value, ['version', ...Object.keys(limits), ...directLinks.map(({ key }) => key), 'forecastExpenseLinks']) || value.version !== 1 ||
+      Object.entries(limits).some(([key, max]) => !Array.isArray(value[key]) || value[key].length > max) ||
+      directLinks.some(({ key }) => Object.hasOwn(value, key) && (!Array.isArray(value[key]) || value[key].length > 10000)) ||
+      (Object.hasOwn(value, 'forecastExpenseLinks') && (!Array.isArray(value.forecastExpenseLinks) || value.forecastExpenseLinks.length > 300))) {
+    return ['La organización de ventas no tiene el formato esperado.'];
+  }
 
   const clients = new Set((Array.isArray(state.clients) ? state.clients : []).map(row => row?.id));
   const quotes = new Map((Array.isArray(state.documents) ? state.documents : []).filter(row => row?.kind === 'quote').map(row => [row.id, row]));
@@ -51,6 +59,35 @@ export function salesOrganizationErrors(state) {
     }
     linked.add(link.quoteId);
   }
+  const invoices = new Map((Array.isArray(state.documents) ? state.documents : []).filter(row => row?.kind === 'invoice').map(row => [row.id, row]));
+  const expenses = new Map((Array.isArray(state.expenses) ? state.expenses : []).map(row => [row?.id, row]));
+  for (const { key, idField, recordField } of directLinks) {
+    const records = recordField === 'invoices' ? invoices : expenses;
+    const seen = new Set();
+    for (const link of value[key] || []) {
+      if (!shape(link, [idField, 'projectId']) || !text(link[idField], 160) || !text(link.projectId, 140) || seen.has(link[idField])) {
+        return ['Hay un vínculo de factura o gasto duplicado o no válido.'];
+      }
+      const owner = projects.get(link.projectId), record = records.get(link[idField]);
+      if (!owner || !record || (recordField === 'invoices' && (record.quoteId || record.clientId !== owner.clientId))) {
+        return ['Hay una factura o un gasto con un proyecto que no le corresponde.'];
+      }
+      seen.add(link[idField]);
+    }
+  }
+  const forecastIds = new Set((Array.isArray(state.planning?.items) ? state.planning.items : [])
+    .filter(row => row?.kind === 'expense').map(row => row.id));
+  const forecastLinks = new Set();
+  for (const link of value.forecastExpenseLinks || []) {
+    if (!shape(link, ['forecastId', 'category', 'projectId']) || !text(link.forecastId, 140) ||
+      !forecastIds.has(link.forecastId) || forecastLinks.has(link.forecastId) ||
+      (!Object.hasOwn(link, 'category') && !Object.hasOwn(link, 'projectId')) ||
+      (Object.hasOwn(link, 'category') && !text(link.category, 100)) ||
+      (Object.hasOwn(link, 'projectId') && (!text(link.projectId, 140) || !projects.has(link.projectId)))) {
+      return ['Hay una previsión de gasto con un proyecto o epígrafe no válido.'];
+    }
+    forecastLinks.add(link.forecastId);
+  }
   return [];
 }
 
@@ -58,6 +95,22 @@ function saveOrganization(state, next) {
   const errors = salesOrganizationErrors({ ...state, salesOrganization: next });
   if (errors.length) throw new Error(errors[0]);
   state.salesOrganization = next;
+}
+
+export function setExpenseProject(state, expenseId, projectId) {
+  const current = salesOrganization(state);
+  if (!projectId && !(current.expenseLinks || []).some(row => row.expenseId === expenseId)) return;
+  const expenseLinks = (current.expenseLinks || []).filter(row => row.expenseId !== expenseId);
+  if (projectId) expenseLinks.push({ expenseId, projectId });
+  saveOrganization(state, { ...current, expenseLinks });
+}
+
+export function setForecastExpenseAllocation(state, forecastId, { projectId, category } = {}) {
+  const current = salesOrganization(state);
+  if (!projectId && !category && !(current.forecastExpenseLinks || []).some(row => row.forecastId === forecastId)) return;
+  const forecastExpenseLinks = (current.forecastExpenseLinks || []).filter(row => row.forecastId !== forecastId);
+  if (projectId || category) forecastExpenseLinks.push({ forecastId, ...(category ? { category } : {}), ...(projectId ? { projectId } : {}) });
+  saveOrganization(state, { ...current, forecastExpenseLinks });
 }
 
 export function saveSalesProject(state, projectId, values) {
@@ -70,14 +123,66 @@ export function saveSalesProject(state, projectId, values) {
   if (!date(values.startDate) || (values.endDate && (!date(values.endDate) || values.endDate < values.startDate))) {
     throw new Error('Revisa las fechas del proyecto. El fin debe ser igual o posterior al inicio.');
   }
-  if (original && original.clientId !== values.clientId && current.quoteLinks.some(link => link.projectId === original.id)) {
-    throw new Error('El proyecto conserva el cliente de sus presupuestos vinculados.');
+  if (original && original.clientId !== values.clientId &&
+      [...current.quoteLinks, ...(current.invoiceLinks || [])].some(link => link.projectId === original.id)) {
+    throw new Error('El proyecto conserva el cliente de sus presupuestos y facturas vinculados.');
   }
   const project = { id: original?.id || crypto.randomUUID(), name, clientId: values.clientId, startDate: values.startDate,
     ...(values.endDate ? { endDate: values.endDate } : {}) };
   const projects = original ? current.projects.map(row => row === original ? project : row) : [...current.projects, project];
   saveOrganization(state, { ...current, projects });
   return project;
+}
+
+const linkGroups = [{ key: 'quoteLinks', idField: 'quoteId', recordField: 'quotes' }, ...directLinks];
+
+export function projectRecordChoices(state, projectId) {
+  const organization = salesOrganization(state);
+  const project = organization.projects.find(row => row.id === projectId);
+  if (!project) throw new Error('El proyecto ya no está disponible.');
+  const documents = state.documents.filter(doc => doc.clientId === project.clientId);
+  const sources = {
+    quotes: documents.filter(doc => doc.kind === 'quote'),
+    invoices: documents.filter(doc => doc.kind === 'invoice' && !doc.quoteId),
+    expenses: state.expenses || [],
+  };
+  return Object.fromEntries(linkGroups.map(({ key, idField, recordField }) => {
+    const owners = new Map((organization[key] || []).map(link => [link[idField], link.projectId]));
+    return [recordField, sources[recordField].filter(record => !owners.get(record.id) || owners.get(record.id) === projectId)
+      .map(record => ({ record, linked: owners.get(record.id) === projectId }))];
+  }));
+}
+
+export function saveProjectRecordLinks(state, projectId, selection) {
+  const current = salesOrganization(state);
+  const available = projectRecordChoices(state, projectId);
+  const next = { ...current };
+  for (const { key, idField, recordField } of linkGroups) {
+    const ids = new Set(selection[recordField] || []);
+    const eligible = new Set(available[recordField].map(({ record }) => record.id));
+    if ([...ids].some(id => !eligible.has(id))) {
+      throw new Error('Algún registro ha cambiado de proyecto o ya no está disponible. Abre de nuevo la ficha.');
+    }
+    const links = current[key] || [];
+    if (!ids.size && !links.some(link => link.projectId === projectId)) continue;
+    const retained = [];
+    for (const link of links) {
+      if (ids.delete(link[idField])) retained.push({ ...link, projectId });
+      else if (link.projectId !== projectId) retained.push(link);
+      else if (key === 'quoteLinks' && link.incomeCategoryId) retained.push({ quoteId: link.quoteId, incomeCategoryId: link.incomeCategoryId });
+    }
+    next[key] = [...retained, ...[...ids].map(id => ({ [idField]: id, projectId }))];
+  }
+  saveOrganization(state, next);
+}
+
+export function removeProjectRecordLink(state, recordType, recordId) {
+  if (recordType === 'quote') return setQuoteOrganization(state, recordId, null);
+  const group = directLinks.find(({ recordField }) => recordField === `${recordType}s`);
+  const current = salesOrganization(state);
+  if (!group || !current[group.key]?.some(link => link[group.idField] === recordId)) return;
+  const links = current[group.key].filter(link => link[group.idField] !== recordId);
+  saveOrganization(state, { ...current, [group.key]: links });
 }
 
 export function setQuoteOrganization(state, quoteId, selection) {

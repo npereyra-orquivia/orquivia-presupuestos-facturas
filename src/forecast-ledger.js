@@ -1,6 +1,7 @@
 import { todayISO } from './domain.js';
 import { cashSummary, expenseCashMovements, taxCashMovements } from './expenses.js';
 import { normalizePlanning, planningProjection, expandForecast } from './planning.js';
+import { bankForecastActuals, bankForecastAmount } from './workspace-bank-state.js';
 import { statementCents as cents, statementEuros as euros, statementValidDate as validDate, statementRecords } from './profit-loss.js';
 
 const ISSUED = new Set(['issued', 'partial', 'paid', 'overdue']);
@@ -193,18 +194,26 @@ export function forecastLedger(state, input, { today = todayISO(), year } = {}) 
     return record.date.slice(0, 7) === occurrence.date.slice(0, 7);
   };
   const pastTo = asOf < to ? asOf : to;
+  const bankActuals = bankForecastActuals(sourceState), bankExpenseIds = new Set([...bankActuals.values()].flatMap(entry => [...entry.expenseIds]));
   const overdueOccurrences = pastTo < from ? [] : expandForecast(p.items, { from, to: pastTo }).filter(occurrence =>
     !eligibleRecords.some(({ type, record }) => {
       if (['expense', 'tax'].includes(type) && !['paid', 'pending', 'included'].includes(record.paymentStatus)) return false;
+      if (type === 'expense' && bankExpenseIds.has(record.id)) return false;
       const effective = type === 'quote' ? issued.find(doc => doc.quoteId === record.id)
         || { ...record, date: p.settings.collectionDates[record.id] || record.date }
         : type === 'tax' && record.paymentStatus === 'included' ? expenses.find(expense => expense.id === record.linkedExpenseId && ['paid', 'pending'].includes(expense.paymentStatus)) : record;
       if (!effective) return false;
       return recordOwner.get(typedID(type, record.id)) === occurrence.itemId && periodMatches(occurrence, effective);
     })
-  ).map(occurrence => ({ id: occurrence.id, itemId: occurrence.itemId, date: occurrence.date, label: occurrence.label,
-    kind: occurrence.kind, amount: occurrence.amountGross, recurrence: occurrence.recurrence,
-    reason: 'Previsión con fecha pasada sin registro: revisa o reprograma. No se incluye en caja.' }));
+  ).flatMap(occurrence => {
+    const reconciled = cents(bankForecastAmount(bankActuals, occurrence));
+    const amount = positive(cents(occurrence.amountGross) - reconciled);
+    if (!amount) return [];
+    return [{ id: occurrence.id, itemId: occurrence.itemId, date: occurrence.date, label: occurrence.label,
+      kind: occurrence.kind, amount: euros(amount), recurrence: occurrence.recurrence,
+      reason: reconciled ? 'Previsión pagada en parte: revisa o reprograma el importe pendiente.'
+        : 'Previsión con fecha pasada sin registro: revisa o reprograma. No se incluye en caja.' }];
+  });
   if (overdueOccurrences.length) warnings.push('Hay previsiones con fecha pasada sin registro: revisa o reprograma. No se presuponen deudas ni se descuentan del saldo confirmado.');
   return { year, asOf, horizon, months, rows: resultRows, totals, series, monthly: series,
     cashNow, openingBalance: opening === null ? null : euros(opening),

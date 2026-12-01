@@ -3,7 +3,7 @@ import test from 'node:test';
 import { validateCloudState } from '../src/backend.js';
 import { demoState } from '../src/demo.js';
 import { compareWorkspaceEdits } from '../src/history-ui.js';
-import { salesOrganization, saveSalesProject, setQuoteOrganization } from '../src/sales-organization.js';
+import { projectRecordChoices, removeProjectRecordLink, salesOrganization, saveProjectRecordLinks, saveSalesProject, setQuoteOrganization } from '../src/sales-organization.js';
 import { prepareRestore } from '../src/security.js';
 import { parseViewRoute, viewRouteHash } from '../src/view-state.js';
 
@@ -60,4 +60,29 @@ test('includes sales organization in conflicts and restores the projects route',
   const rows = compareWorkspaceEdits(base, draft, base);
   assert.equal(rows.filter(row => row.entityType === 'salesOrganization').length, 3);
   assert.deepEqual(parseViewRoute({ hash: viewRouteHash({ page: 'projects' }) }), { page: 'projects' });
+  assert.deepEqual(parseViewRoute({ hash: viewRouteHash({ page: 'projects', projects: { id: project.id } }) }),
+    { page: 'projects', projects: { id: project.id } });
+});
+
+test('links existing project records without moving another project or dropping a quote epigraph', () => {
+  const state = demoState();
+  const quote = findQuote(state);
+  const invoice = state.documents.find(row => row.kind === 'invoice' && row.clientId === quote.clientId && !row.quoteId);
+  const expense = { id: 'm1', date: dates.startDate };
+  state.expenses = [expense];
+  const project = saveSalesProject(state, undefined, { ...dates, name: 'Felpudos', clientId: quote.clientId });
+  const second = saveSalesProject(state, undefined, { ...dates, name: 'Otro', clientId: quote.clientId });
+  setQuoteOrganization(state, quote.id, { newIncomeCategoryName: 'Instalaciones' });
+  const snapshot = structuredClone(state.documents);
+  saveProjectRecordLinks(state, project.id, { quotes: [quote.id], invoices: [invoice.id], expenses: [expense.id] });
+  assert.ok(projectRecordChoices(state, project.id).invoices.some(row => row.linked && row.record === invoice));
+  assert.equal(projectRecordChoices(state, second.id).expenses.length, 0);
+  assert.throws(() => saveProjectRecordLinks(state, second.id, { expenses: [expense.id] }), /cambiado de proyecto/);
+  saveProjectRecordLinks(state, project.id, { invoices: [invoice.id] });
+  assert.deepEqual(state.salesOrganization.quoteLinks, [{ quoteId: quote.id, incomeCategoryId: state.salesOrganization.incomeCategories[0].id }]);
+  assert.deepEqual(state.documents, snapshot);
+
+  state.documents = state.documents.filter(row => row.id !== invoice.id);
+  removeProjectRecordLink(state, 'invoice', invoice.id);
+  assert.deepEqual(state.salesOrganization.invoiceLinks, []);
 });

@@ -2,6 +2,9 @@
 .sales-project { min-width: 0; padding: 16px 19px; }
 .sales-project-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 18px; }
 .sales-project-header h2 { overflow-wrap: anywhere; }
+.sales-project-open { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 0; color: var(--workspace-ink); text-align: left; }
+.sales-project-open .icon { width: 14px; height: 14px; color: var(--workspace-accent); }
+.sales-project-open:hover { color: var(--workspace-accent); text-decoration: underline; text-underline-offset: 3px; }
 .sales-project-header p { color: #647669; font-size: 11px; margin-top: 3px; }
 .sales-project-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .sales-project-actions .button, .sales-project-quotes .button { min-height: 31px; padding: 5px 9px; }
@@ -30,3 +33,15 @@
   .sales-project { padding: 13px; }
   .sales-organization-fields .form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
+
+.sales-project-link-scroll { max-height: min(390px, 44dvh); overflow: auto; margin-block: 12px; }
+.sales-project-link-scroll details { border: 1px solid var(--workspace-line); border-radius: 8px; margin-block: 6px; }
+.sales-project-link-scroll summary { padding: 9px 11px; cursor: pointer; font-size: 13px; font-weight: 640; }
+.sales-project-link-scroll summary small { margin-inline-start: 4px; color: var(--workspace-muted); font-weight: 500; }
+.sales-project-link-scroll .settings-copy { padding: 10px 12px; }
+.sales-project-link-row { display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 8px; padding: 8px 11px; border-top: 1px solid var(--workspace-line); font-size: 12px; }
+.sales-project-link-row[hidden] { display: none; }
+.sales-project-link-row input { accent-color: var(--workspace-accent); }
+.sales-project-link-row > span { overflow-wrap: anywhere; min-width: 0; }
+.sales-project-link-row small { display: block; color: var(--workspace-muted); }
+.sales-project-link-row > strong { font-variant-numeric: tabular-nums; }

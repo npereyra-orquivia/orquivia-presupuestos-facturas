@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { planningFixture } from './planning-fixture.mjs';
+
+const db = await PGlite.create();
+const owner = 'e3100000-0000-4000-8000-000000000001';
+const editor = 'e3100000-0000-4000-8000-000000000002';
+const organization = 'e3200000-0000-4000-8000-000000000001';
+const expenseId = 'e3300000-0000-4000-8000-000000000001';
+const anotherExpenseId = 'e3300000-0000-4000-8000-000000000002';
+const migrations = new URL('../migrations/', import.meta.url);
+const upgrade = '202612010025_project_record_links.sql';
+const saveSql = 'select public.save_orquivia_team_state($1,$2,$3) as result';
+const importSql = 'select public.import_orquivia_state($1,$2,$3) as result';
+const result = async (sql, params = []) => (await db.query(sql, params)).rows[0].result;
+const load = () => result('select public.load_orquivia_workspace() as result');
+const save = (state, version) => result(saveSql, [organization, state, version]);
+const deny = (sql, params, code) => assert.rejects(db.query(sql, params), error => error.code === code);
+const draft = (id, kind, clientId, extra = {}) => ({ id, kind, clientId, number: '', status: 'draft', date: '2025-03-01',
+  items: [{ description: 'Servicio', quantity: 1, price: 250 }], vat: 21, discount: 0, withholding: 0, ...extra });
+const expense = id => ({ id, date: '2025-03-01', supplier: 'Proveedor', description: 'Material', base: 100, vatAmount: 21,
+  vatDeductibleAmount: 0, total: 121, paymentStatus: 'pending', attachments: [] });
+
+async function as(role, id = owner, aal = 'aal2') {
+  await db.exec(`reset role; set role ${role}`);
+  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: id, role, aal })]);
+}
+
+async function migrate(name) {
+  const sql = await readFile(new URL(name, migrations), 'utf8');
+  await db.exec(sql.replace('create extension if not exists supabase_vault with schema vault;', ''));
+}
+
+try {
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create table auth.users(id uuid primary key,email text);
+    create table auth.mfa_factors(id uuid primary key default gen_random_uuid(),user_id uuid references auth.users(id),status text);
+    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+    create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;
+    grant usage on schema auth to anon,authenticated,service_role;
+    grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role; grant select on auth.users to service_role;
+    insert into auth.users values('${owner}','owner@example.test'),('${editor}','editor@example.test');
+    insert into auth.mfa_factors(user_id,status) values('${owner}','verified'),('${editor}','verified');
+    create schema storage; create table storage.buckets(id text primary key,name text not null,public boolean not null default false,file_size_limit bigint,allowed_mime_types text[]);
+    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text not null,metadata jsonb,unique(bucket_id,name));
+    alter table storage.objects enable row level security; grant usage on schema storage to anon,authenticated,service_role;
+    grant select,insert,update,delete on storage.objects to anon,authenticated; grant all on storage.objects,storage.buckets to service_role;
+    create schema vault; create table vault.secrets(id uuid primary key default gen_random_uuid(),secret text);
+    create view vault.decrypted_secrets as select id,secret decrypted_secret from vault.secrets;
+    create function vault.create_secret(value text) returns uuid language plpgsql as $$declare id_value uuid;begin insert into vault.secrets(secret) values(value) returning id into id_value;return id_value;end$$;
+    create function vault.update_secret(secret_id uuid,value text) returns void language sql as $$update vault.secrets set secret=value where id=secret_id$$;`);
+  for (const migration of (await readdir(migrations)).sort()) {
+    if (/\.sql$/u.test(migration) && migration < upgrade && !/0005_|0017_/u.test(migration)) await migrate(migration);
+  }
+  await as('service_role');
+  await db.query('select public.bootstrap_orquivia_team($1,$2,$3,$4)', [owner, editor, 'Orquivia fixture', organization]);
+  await db.query('update public.orquivia_organizations set require_mfa=true where id=$1', [organization]);
+
+  await as('authenticated', editor);
+  let latest = await load();
+  const newState = {
+    ...latest.state,
+    clients: [{ id: 'one', name: 'Cliente existente' }, { id: 'two', name: 'Otro' }],
+    documents: [draft('quote', 'quote', 'one'), draft('other-quote', 'quote', 'one'), draft('direct', 'invoice', 'one'),
+      draft('deleted', 'invoice', 'one'), draft('derived', 'invoice', 'one', { quoteId: 'quote' }), draft('unrelated', 'invoice', 'two')],
+    expenses: [expense(expenseId), expense(anotherExpenseId)],
+    salesOrganization: {
+      version: 1,
+      projects: [{ id: 'project', name: 'Proyecto', clientId: 'one', startDate: '2025-03-01' },
+        { id: 'different-project', name: 'Otro proyecto', clientId: 'two', startDate: '2025-03-01' }],
+      incomeCategories: [], quoteLinks: [{ quoteId: 'quote', projectId: 'project' }],
+    },
+  };
+  await save(newState, latest.version);
+  const before = await load();
+  await db.exec('reset role');
+  await migrate(upgrade);
+  await as('authenticated', editor);
+  assert.deepEqual(await load(), before, 'Migration retains existing project data, documents and CAS version');
+
+  const linkState = structuredClone(before.state);
+  linkState.salesOrganization.invoiceLinks = [{ invoiceId: 'direct', projectId: 'project' }, { invoiceId: 'deleted', projectId: 'project' }];
+  linkState.salesOrganization.expenseLinks = [{ expenseId, projectId: 'project' }, { expenseId: anotherExpenseId, projectId: 'different-project' }];
+  latest = await save(linkState, before.version);
+  assert.deepEqual(latest.state, linkState, 'Associations persist without updating documents or expenses');
+  const acceptedVersion = latest.version;
+
+  const invalidUpdates = [
+    ({ salesOrganization }) => salesOrganization.invoiceLinks = null,
+    ({ salesOrganization }) => salesOrganization.expenseLinks = {},
+    ({ salesOrganization }) => salesOrganization.invoiceLinks[0].invoiceId = 'quote',
+    ({ salesOrganization }) => salesOrganization.invoiceLinks[0].invoiceId = 'derived',
+    ({ salesOrganization }) => salesOrganization.invoiceLinks[0].invoiceId = 'unrelated',
+    ({ salesOrganization }) => salesOrganization.invoiceLinks[0].projectId = 'different-project',
+    ({ salesOrganization }) => salesOrganization.invoiceLinks.push({ ...salesOrganization.invoiceLinks[0] }),
+    ({ salesOrganization }) => salesOrganization.expenseLinks[0].expenseId = 'unrelated',
+    ({ salesOrganization }) => salesOrganization.expenseLinks[0].projectId = 'missing',
+    ({ salesOrganization }) => salesOrganization.expenseLinks[0].extra = 'unexpected',
+    ({ salesOrganization }) => salesOrganization.expenseLinks[1].expenseId = expenseId,
+    ({ documents }) => documents.find(doc => doc.id === 'direct').clientId = 'two',
+  ];
+  for (const update of invalidUpdates) {
+    const invalid = structuredClone(linkState);
+    update(invalid);
+    await deny(saveSql, [organization, invalid, acceptedVersion], '22023');
+  }
+  assert.equal((await load()).version, acceptedVersion);
+  await deny(saveSql, [organization, linkState, before.version], 'PT409');
+  await deny(importSql, [organization, linkState, acceptedVersion], '42501');
+  await as('authenticated', editor, 'aal1');
+  await deny(saveSql, [organization, linkState, acceptedVersion], '42501');
+  await as('authenticated', editor);
+
+  const legacy = structuredClone(latest.state);
+  delete legacy.salesOrganization.invoiceLinks;
+  delete legacy.salesOrganization.expenseLinks;
+  legacy.salesOrganization.projects[0].name = 'Proyecto actualizado';
+  latest = await save(legacy, acceptedVersion);
+  assert.deepEqual(latest.state.salesOrganization.invoiceLinks, linkState.salesOrganization.invoiceLinks);
+  assert.deepEqual(latest.state.salesOrganization.expenseLinks, linkState.salesOrganization.expenseLinks);
+  assert.equal(latest.state.salesOrganization.projects[0].name, 'Proyecto actualizado');
+
+  const deletion = structuredClone(latest.state);
+  delete deletion.salesOrganization;
+  deletion.documents = deletion.documents.filter(doc => doc.id !== 'deleted');
+  deletion.expenses = deletion.expenses.filter(doc => doc.id !== expenseId);
+  latest = await save(deletion, latest.version);
+  assert.deepEqual(latest.state.salesOrganization.invoiceLinks, [{ invoiceId: 'direct', projectId: 'project' }]);
+  assert.deepEqual(latest.state.salesOrganization.expenseLinks, [{ expenseId: anotherExpenseId, projectId: 'different-project' }]);
+  assert.deepEqual(latest.state.salesOrganization.quoteLinks, before.state.salesOrganization.quoteLinks);
+
+  const backup = JSON.parse(JSON.stringify(latest.state));
+  await as('service_role');
+  const { version: importedVersion } = await result(importSql, [organization, backup, latest.version]);
+  await as('authenticated', editor);
+  let recovered = await load();
+  assert.equal(recovered.version, importedVersion);
+  assert.deepEqual(recovered.state, backup);
+
+  const convert = structuredClone(recovered.state);
+  delete convert.salesOrganization.invoiceLinks;
+  convert.documents.find(doc => doc.id === 'direct').quoteId = 'other-quote';
+  recovered = await save(convert, recovered.version);
+  assert.deepEqual(recovered.state.salesOrganization.invoiceLinks, [], 'An invoice with a source quote no longer inherits its old direct assignment');
+  const unlink = structuredClone(recovered.state);
+  unlink.salesOrganization.expenseLinks = [];
+  recovered = await save(unlink, recovered.version);
+  assert.deepEqual(recovered.state.salesOrganization.expenseLinks, []);
+  assert.deepEqual(recovered.state.expenses, backup.expenses);
+
+  await db.exec('reset role');
+  await migrate('202612010026_bank_reconciliation.sql');
+  await as('authenticated', editor);
+  const planned = structuredClone(recovered.state);
+  planned.planning = planningFixture();
+  const forecast = planned.planning.items[0];
+  planned.planning.items.push(
+    { ...forecast, id: 'forecast-b' },
+    { ...forecast, id: 'forecast-c' },
+    { ...forecast, id: 'forecast-d' },
+    { ...forecast, id: 'forecast-income', kind: 'income' },
+  );
+  const beforeForecastUpgrade = await save(planned, recovered.version);
+  await db.exec('reset role');
+  await migrate('202612010027_forecast_expense_allocations.sql');
+  await as('authenticated', editor);
+  assert.deepEqual((await load()).state, beforeForecastUpgrade.state, 'Forecast allocation upgrade retains earlier records');
+
+  const withAllocations = structuredClone(beforeForecastUpgrade.state);
+  const forecastLinks = [
+    { forecastId: 'forecast-a', projectId: 'project', category: 'Materiales' },
+    { forecastId: 'forecast-b', category: 'Herramientas' },
+    { forecastId: 'forecast-c', projectId: 'different-project' },
+  ];
+  withAllocations.salesOrganization.forecastExpenseLinks = forecastLinks;
+  latest = await save(withAllocations, beforeForecastUpgrade.version);
+  assert.deepEqual(latest.state, withAllocations, 'Category-only, project-only, and combined assignments persist without changing the plan');
+
+  const invalidAllocations = [
+    state => state.salesOrganization.forecastExpenseLinks = null,
+    state => state.salesOrganization.forecastExpenseLinks = {},
+    state => state.salesOrganization.forecastExpenseLinks.push({ forecastId: 'forecast-d' }),
+    state => state.salesOrganization.forecastExpenseLinks.push({ forecastId: 'forecast-a', category: 'Otro' }),
+    state => state.salesOrganization.forecastExpenseLinks[0].forecastId = 'forecast-income',
+    state => state.salesOrganization.forecastExpenseLinks[0].forecastId = 'no-forecast',
+    state => state.salesOrganization.forecastExpenseLinks[0].projectId = 'missing-project',
+    state => state.salesOrganization.forecastExpenseLinks[0].category = ' ',
+    state => state.salesOrganization.forecastExpenseLinks[0].category = ' Otros',
+    state => state.salesOrganization.forecastExpenseLinks[0].category = 'Material\u0009de empresa',
+    state => state.salesOrganization.forecastExpenseLinks[0].category = 'x'.repeat(101),
+    state => state.salesOrganization.forecastExpenseLinks[0].category = null,
+    state => state.salesOrganization.forecastExpenseLinks[0].extra = 'unexpected',
+    state => {
+      state.planning.items = state.planning.items.filter(item => item.id !== 'forecast-a');
+      state.salesOrganization.forecastExpenseLinks[0].category = 'Otro';
+    },
+  ];
+  for (const invalidAllocation of invalidAllocations) {
+    const invalid = structuredClone(latest.state);
+    invalidAllocation(invalid);
+    await deny(saveSql, [organization, invalid, latest.version], '22023');
+  }
+  await deny(saveSql, [organization, withAllocations, beforeForecastUpgrade.version], 'PT409');
+
+  const legacyPlanning = structuredClone(latest.state);
+  delete legacyPlanning.planning;
+  delete legacyPlanning.salesOrganization;
+  latest = await save(legacyPlanning, latest.version);
+  assert.deepEqual(latest.state.salesOrganization.forecastExpenseLinks, forecastLinks);
+  assert.deepEqual(latest.state.planning, withAllocations.planning);
+
+  const changedForecasts = structuredClone(latest.state);
+  changedForecasts.planning.items = changedForecasts.planning.items.filter(item => item.id !== 'forecast-b');
+  changedForecasts.planning.items.find(item => item.id === 'forecast-c').kind = 'income';
+  changedForecasts.salesOrganization.forecastExpenseLinks.push({ forecastId: 'forecast-d', category: 'Operación' });
+  latest = await save(changedForecasts, latest.version);
+  assert.deepEqual(latest.state.salesOrganization.forecastExpenseLinks, [forecastLinks[0], { forecastId: 'forecast-d', category: 'Operación' }]);
+
+  const removedForecast = structuredClone(latest.state);
+  delete removedForecast.salesOrganization.forecastExpenseLinks;
+  removedForecast.planning.items = removedForecast.planning.items.filter(item => item.id !== 'forecast-d');
+  latest = await save(removedForecast, latest.version);
+  assert.deepEqual(latest.state.salesOrganization.forecastExpenseLinks, [forecastLinks[0]]);
+
+  const allocationBackup = JSON.parse(JSON.stringify(latest.state));
+  const clearAllocations = structuredClone(latest.state);
+  clearAllocations.salesOrganization.forecastExpenseLinks = [];
+  latest = await save(clearAllocations, latest.version);
+  assert.deepEqual(latest.state.salesOrganization.forecastExpenseLinks, []);
+  assert.deepEqual(latest.state.planning, allocationBackup.planning);
+
+  await as('service_role');
+  const { version: allocationRestoreVersion } = await result(importSql, [organization, allocationBackup, latest.version]);
+  await as('authenticated', editor);
+  latest = await load();
+  assert.equal(latest.version, allocationRestoreVersion);
+  assert.deepEqual(latest.state, allocationBackup, 'Snapshot restoration recovers forecast allocations and prior associations');
+
+  const olderSnapshot = structuredClone(latest.state);
+  delete olderSnapshot.planning;
+  delete olderSnapshot.salesOrganization;
+  await as('service_role');
+  await result(importSql, [organization, olderSnapshot, latest.version]);
+  await as('authenticated', editor);
+  latest = await load();
+  assert.equal(latest.state.planning, undefined);
+  assert.deepEqual(latest.state.salesOrganization.forecastExpenseLinks, [], 'Importing a snapshot without planning drops stale forecast metadata');
+
+  console.log('Project links and forecast allocations PostgreSQL checks passed.');
+} finally {
+  await db.close();
+}

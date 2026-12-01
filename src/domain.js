@@ -3,6 +3,7 @@ import { documentPaymentTerms } from './payment-terms.js';
 import { planningValidationErrors } from './planning-state.js';
 import { planningExtensionsValidationErrors } from './distribution-state.js';
 import { salesOrganizationErrors } from './sales-organization.js';
+import { bankReconciliationErrors } from './workspace-bank-state.js';
 
 const EUR = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: false });
 const QUOTE_STATUSES = new Set(['draft', 'ready', 'sent', 'accepted', 'rejected']);
@@ -363,6 +364,7 @@ export function validateWorkspace(workspace, today = todayISO()) {
   if (Object.hasOwn(workspace, 'planning')) errors.push(...planningValidationErrors(workspace.planning));
   if (Object.hasOwn(workspace, 'planningExtensions')) errors.push(...planningExtensionsValidationErrors(workspace.planningExtensions,workspace.planning));
   errors.push(...salesOrganizationErrors(workspace));
+  errors.push(...bankReconciliationErrors(workspace, today));
   const requireString = (value, path, required = false) => {
     if (value === undefined && !required) return;
     if (typeof value !== 'string' || (required && !value.trim())) error(path, required ? 'indica un texto no vacío.' : 'debe ser un texto.');
@@ -560,6 +562,9 @@ export function validateWorkspace(workspace, today = todayISO()) {
         if (expectedNumerator * total.denominator !== total.numerator * denominator) error(`${path}.total`, 'no coincide con la base, el IVA y los otros importes registrados.');
       }
       if (!['paid', 'pending'].includes(expense.paymentStatus)) error(`${path}.paymentStatus`, 'el estado debe ser paid o pending.');
+      for (const key of ['dueDate', 'originalDueDate']) {
+        if (expense[key] != null && expense[key] !== '' && !validDate(expense[key])) error(`${path}.${key}`, 'indica una fecha prevista de pago válida.');
+      }
       if (expense.paymentStatus === 'paid') {
         if (!validDate(expense.paidDate) || (validDate(today) && expense.paidDate > today)) error(`${path}.paidDate`, 'un gasto pagado exige una fecha de pago válida, sin fechas futuras.');
       } else if (expense.paidDate !== undefined && expense.paidDate !== null && expense.paidDate !== '') error(`${path}.paidDate`, 'un gasto pendiente no debe tener fecha de pago.');
@@ -567,7 +572,8 @@ export function validateWorkspace(workspace, today = todayISO()) {
         if (!Array.isArray(expense.cashMovements) || expense.cashMovements.length < 1 || expense.cashMovements.length > 100) {
           error(`${path}.cashMovements`, 'se admite una lista de 1 a 100 movimientos.');
         } else {
-          if (expense.paymentStatus !== 'paid') error(`${path}.cashMovements`, 'los movimientos exigen un gasto pagado o un abono reembolsado.');
+          const partial = expense.paymentStatus === 'pending' && !credit;
+          if (!partial && expense.paymentStatus !== 'paid') error(`${path}.cashMovements`, 'los movimientos exigen un gasto o un abono liquidado.');
           let sum = 0n;
           expense.cashMovements.forEach((movement, movementIndex) => {
             const movementPath = `${path}.cashMovements[${movementIndex}]`;
@@ -577,10 +583,13 @@ export function validateWorkspace(workspace, today = todayISO()) {
             if (!validDate(movement.date) || (validDate(today) && movement.date > today)) error(`${movementPath}.date`, 'indica la fecha real del movimiento, sin fechas futuras.');
             requireNumber(movement.amount, `${movementPath}.amount`, { minimum: -Number.MAX_SAFE_INTEGER / 100, maximum: Number.MAX_SAFE_INTEGER / 100 });
             if (movement.amount === 0) error(`${movementPath}.amount`, 'el movimiento no puede ser cero.');
+            if (partial && movement.amount < 0) error(`${movementPath}.amount`, 'un pago parcial debe ser positivo.');
             expenseText(movement.reference, `${movementPath}.reference`, 240);
             sum += signedMoneyCents(movement.amount);
           });
-          if (sum !== signedMoneyCents(expense.cashAmount ?? expense.total)) error(`${path}.cashMovements`, 'la suma de movimientos no coincide con el importe de caja del gasto.');
+          const total = signedMoneyCents(expense.cashAmount ?? expense.total);
+          if (partial ? sum <= 0n || sum >= total : sum !== total) error(`${path}.cashMovements`, partial
+            ? 'los pagos parciales deben dejar un importe pendiente.' : 'la suma de movimientos no coincide con el importe de caja del gasto.');
         }
       }
       if (expense.reviewNeeded !== undefined && typeof expense.reviewNeeded !== 'boolean') error(`${path}.reviewNeeded`, 'debe ser verdadero o falso.');

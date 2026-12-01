@@ -231,11 +231,13 @@ export function compareWorkspaceEdits(base, draft, current, { documentId } = {})
       add('planning',`${prefix}:${id}`,originals.get(id),proposed.get(id),latest.get(id),`${key==='scenarios'?'Operaciones':'Perfil fiscal'} · ${name}`);
     }
   }
-  for (const [key, identity, label] of [['projects','id','Proyecto'],['incomeCategories','id','Epígrafe de ingresos'],['quoteLinks','quoteId','Clasificación del presupuesto']]) {
+  for (const [key, identity, label] of [['projects','id','Proyecto'],['incomeCategories','id','Epígrafe de ingresos'],['quoteLinks','quoteId','Clasificación del presupuesto'],
+    ['invoiceLinks','invoiceId','Proyecto de la factura'],['expenseLinks','expenseId','Proyecto del gasto']]) {
     const records = state => new Map((state?.salesOrganization?.[key] || []).map(record => [record[identity], record]));
     const before = records(base), proposed = records(draft), latest = records(current);
     for (const id of new Set([...before.keys(), ...proposed.keys()])) {
-      const name = proposed.get(id)?.name || before.get(id)?.name || draft.documents?.find(record => record.id === id)?.number;
+      const name = proposed.get(id)?.name || before.get(id)?.name || draft.documents?.find(record => record.id === id)?.number
+        || draft.expenses?.find(record => record.id === id)?.description;
       add('salesOrganization', `${key}:${id}`, before.get(id), proposed.get(id), latest.get(id), name ? `${label} · ${name}` : label);
     }
   }

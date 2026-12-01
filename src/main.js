@@ -1,7 +1,7 @@
 import './style.css';
 import './controls.css';
 import './sales-organization.css';
-import { salesOrganization, saveSalesProject, setQuoteOrganization } from './sales-organization.js';
+import { salesOrganization, saveSalesProject, saveProjectRecordLinks, removeProjectRecordLink, setQuoteOrganization } from './sales-organization.js';
 import { salesProjectsPage, openProjectEditor, quoteOrganizationFields, bindQuoteOrganization } from './sales-organization-ui.js';
 import './history-ui.css';
 import './mail.css';
@@ -54,6 +54,12 @@ import './workspace-treasury.css';
 import './workspace-theme.css';
 import './workspace-finance-theme.css';
 import './workspace-operations-theme.css';
+import './sales-project-detail.css';
+import { salesProjectDetailPage } from './sales-project-detail.js';
+import { projectRecordLinkForm, bindProjectRecordLinks } from './sales-project-links-ui.js';
+import { workspaceBankPage, bindWorkspaceBank } from './workspace-bank-ui.js';
+import { pruneBankMatches } from './workspace-bank-state.js';
+import './workspace-bank-ui.css';
 
 // Remove the one-use recovery credentials before any asynchronous startup work.
 // They stay in memory only until the Auth SDK validates the recovery session.
@@ -77,6 +83,8 @@ let lastActivityAt=Date.now(),accessUI=null,accessGeneration=0;
 let viewState=defaultViewState(todayISO()),lastLocationKey='';
 let appControlsCleanup=null,modalControlDisposers=[],modalCancel=null,personalBindingCleanup=null,planningBindingCleanup=null;
 const distributionSession={draft:null,selectedId:''};
+const bankSession={movements:[]};
+let initialExpenseForecast=null;
 function resetDistributionSession(){for(const key of Object.keys(distributionSession))delete distributionSession[key];distributionSession.draft=null;distributionSession.selectedId='';}
 let personalProfile=defaultPersonalProfile(),personalPhotoUrl='',personalLoading=false,personalError='',personalBusy=false;
 let personalDevice={capability:pushCapability(),ready:false,active:false,config:null};
@@ -91,11 +99,11 @@ const mailFeature=mailEnabled?createMailFeature({getUser:()=>user,getMode:()=>mo
   setBusy:value=>busy=value,toast,navigate:navTo,adopt:result=>{state=validateState(result.state);render();},
 }):null;
 if(!production)try{const saved=JSON.parse(localStorage.getItem('orquivia.connection')||'null');if(saved)config=saved}catch{}
-const labels={dashboard:'Resumen',quotes:'Presupuestos',invoices:'Facturas',treasury:'Tesorería',expenses:'Gastos',forecast:'Previsión',scenarios:'Escenarios',reports:'Informes y gestor',statements:'Estados financieros',clients:'Clientes',projects:'Proyectos',reminders:'Recordatorios',settings:'Configuración',personal:'Mi espacio'};
+const labels={dashboard:'Resumen',quotes:'Presupuestos',invoices:'Facturas',treasury:'Tesorería',bank:'Conciliación',expenses:'Gastos',forecast:'Previsión',scenarios:'Escenarios',reports:'Informes y gestor',statements:'Estados financieros',clients:'Clientes',projects:'Proyectos',reminders:'Recordatorios',settings:'Configuración',personal:'Mi espacio'};
 function lockPrivate(message='',{restoring=false}={}){
   const generation=++accessGeneration,activeBackend=backend;
   appControlsCleanup?.();appControlsCleanup=null;planningBindingCleanup?.();planningBindingCleanup=null;resetPersonal();resetOperationsEvidence();
-  resetDistributionSession();state=emptyState();user=null;mode='locked';editor=null;busy=false;workspaceConflict=null;viewState=defaultViewState(todayISO());closeModal(true);
+  resetDistributionSession();bankSession.movements=[];state=emptyState();user=null;mode='locked';editor=null;busy=false;workspaceConflict=null;viewState=defaultViewState(todayISO());closeModal(true);
   accessUI=renderAccess(app,{backend,logo,brandLogo,message,restoring,recoveryRedirectTo:recoveryRedirectURL.href,onAuthenticated:async({user:account,state:loaded,restored})=>{
     if(generation!==accessGeneration||backend!==activeBackend)return;
     const storedActivity=readActivityTime(sessionStorage,account.id),now=Date.now();
@@ -132,7 +140,7 @@ async function commit(change,message){
   if(mode==='locked'){toast('Inicia sesión antes de guardar.',true);return false}
   if(busy){toast('Espera a que termine el guardado.');return false}
   busy=true;const next=structuredClone(state),activeMode=mode,activeBackend=backend,isCurrent=operationScope();
-  return runScopedOperation(isCurrent,async()=>{change(next);next.documents.forEach(d=>d.total=totals(d).total);if(workspaceConflict){workspaceConflict.draft=next;mountConflictNotice();toast('Tu borrador sigue abierto. Revisa los cambios guardados antes de continuar.',true);return false}if(activeMode==='cloud')return (await activeBackend.saveState(next)).state;syncDocumentClients(state,next);const saved=validateState(next);localStore.setItem(storageKey,JSON.stringify(saved));return saved;},{
+  return runScopedOperation(isCurrent,async()=>{change(next);Object.assign(next,pruneBankMatches(next));next.documents.forEach(d=>d.total=totals(d).total);if(workspaceConflict){workspaceConflict.draft=next;mountConflictNotice();toast('Tu borrador sigue abierto. Revisa los cambios guardados antes de continuar.',true);return false}if(activeMode==='cloud')return (await activeBackend.saveState(next)).state;syncDocumentClients(state,next);const saved=validateState(next);localStore.setItem(storageKey,JSON.stringify(saved));return saved;},{
     onSuccess:saved=>{if(!saved)return false;state=validateState(saved);if(message)toast(message);render();return true;},
     onError:e=>{if(e.code==='VERSION_CONFLICT')captureWorkspaceConflict(next);toast(e.code==='VERSION_CONFLICT'?'Otra sesión guardó cambios. Tu borrador se conserva y el guardado está bloqueado hasta revisarlos.':`No se pudo guardar: ${e.message}`,true);return false;},
     onFinally:()=>{busy=false;},
@@ -183,13 +191,16 @@ function setViewState(section,patch,{history='replace'}={}){
   viewState=sanitizeViewState({...viewState,[section]:{...viewState[section],...patch}},{today:todayISO()});
   activateView();persistNavigation(history);
 }
-function navTo(value,{discardPlanning=false}={}){
+function navTo(value,{discardPlanning=false,projectId='',expenseForecast=null}={}){
   if(!Object.hasOwn(labels,value))return;
-  const changed=page!==value;
+  const projectChanged=value==='projects'&&viewState.projects?.id!==projectId;
+  const changed=page!==value||projectChanged;
   if(changed&&!discardPlanning&&planningBindingCleanup?.hasUnsaved?.()){
-    confirmModal('Cambios de la simulación sin guardar','Guarda tu escenario para retomarlo después. Si continúas, se descartarán los cambios que aún no has guardado.',()=>{closeModal();navTo(value,{discardPlanning:true})});return;
+    confirmModal('Cambios de la simulación sin guardar','Guarda tu escenario para retomarlo después. Si continúas, se descartarán los cambios que aún no has guardado.',()=>{closeModal();navTo(value,{discardPlanning:true,projectId,expenseForecast})});return;
   }
   if(changed&&discardPlanning&&page==='scenarios')resetDistributionSession();
+  if(value==='projects')viewState.projects={id:projectId};
+  initialExpenseForecast=value==='forecast'?expenseForecast:null;
   viewState.page=value;activateView();persistNavigation(changed?'push':'replace');render();window.scrollTo(0,0);
 }
 function restoreHistoryView(){
@@ -203,10 +214,10 @@ window.addEventListener('hashchange',restoreHistoryView);
 const workspaceSections=[
   ['Trabajo',['dashboard','projects','clients']],
   ['Ventas',['quotes','invoices']],
-  ['Tesorería',['treasury','expenses','forecast','scenarios']],
+  ['Tesorería',['treasury','bank','expenses','forecast','scenarios']],
   ['Administración',['reports','statements','reminders','settings']],
 ];
-const workspaceIcons={dashboard:'grid',quotes:'quote',invoices:'invoice',treasury:'euro',expenses:'invoice',forecast:'clock',scenarios:'report',
+const workspaceIcons={dashboard:'grid',quotes:'quote',invoices:'invoice',treasury:'euro',bank:'check',expenses:'invoice',forecast:'clock',scenarios:'report',
   reports:'report',statements:'report',clients:'clients',projects:'folder',reminders:'bell',settings:'settings'};
 function workspaceNavigation(alertCount){
   return workspaceSections.map(([title,items])=>`<div class="workspace-nav-group" role="group" aria-label="${title}">
@@ -218,12 +229,19 @@ function render(){
   appControlsCleanup?.();appControlsCleanup=null;personalBindingCleanup?.();personalBindingCleanup=null;planningBindingCleanup?.();planningBindingCleanup=null;
   if(mode==='locked'){lockPrivate();return}
   const due=alerts(state.documents,state.payments),name=profileName(personalProfile,user,mode);
-  app.innerHTML=`<aside class="sidebar ${sidebarCollapsed?'is-collapsed':''}" id="primary-sidebar"><a class="brand" href="#" data-nav="dashboard" aria-label="Orquivia · Resumen"><img class="brand-full" src="${brandLogo}" alt="Orquivia"><img class="brand-mark" src="${markLogo}" alt=""></a><button class="icon-btn sidebar-toggle" data-action="sidebar-toggle" aria-controls="primary-sidebar" aria-expanded="${!sidebarCollapsed}" aria-label="${sidebarCollapsed?'Desplegar barra lateral':'Plegar barra lateral'}" title="${sidebarCollapsed?'Desplegar barra lateral':'Plegar barra lateral'}">${icon('chevron')}</button><button type="button" class="icon-btn mobile-menu-close" data-action="close-menu" aria-label="Ocultar menú">${icon('close')}</button><div class="workspace-label">TU ESPACIO DE TRABAJO</div><nav aria-label="Navegación principal">${workspaceNavigation(due.length)}</nav><div class="sidebar-bottom"><div class="profile"><button class="profile-main" data-nav="personal" aria-label="Mi espacio · ${esc(name)}" title="Mi espacio · ${esc(name)}">${avatarMarkup(name,personalPhotoUrl)}<span class="profile-copy"><strong>${esc(name)}</strong><small>${esc(normalizeOrquivia(state.company.name||'Orquivia'))}</small></span></button>${mode==='cloud'?`<button class="icon-btn" data-action="logout" aria-label="Cerrar sesión">${icon('logout')}</button>`:''}</div></div></aside><div class="shell ${sidebarCollapsed?'is-collapsed':''}"><header class="topbar"><div class="breadcrumb"><button class="icon-btn mobile-menu" data-action="menu" aria-controls="primary-sidebar" aria-expanded="false" aria-label="Abrir menú">${icon('menu')}</button><span>Mi empresa</span>${icon('chevron')}<strong>${labels[page]}</strong></div><div class="topbar-right"><span class="connection ${mode==='cloud'?'connected':''}"><i></i>${mode==='cloud'?'Conectado a Supabase':mode==='demo'?'Modo de prueba':'Preparación local'}</span><button class="notification-btn icon-btn" data-nav="reminders" aria-label="Ver ${due.length} recordatorios">${icon('bell')}${due.length?'<i></i>':''}</button><button class="topbar-profile" data-nav="personal" aria-label="Abrir mi espacio · ${esc(name)}" title="Mi espacio">${avatarMarkup(name,personalPhotoUrl,'small')}</button></div></header><main><div class="demo-strip ${mode==='cloud'?'hidden':''}">${icon('info')}<span>${mode==='demo'?'Datos de ejemplo.':'Datos reales en preparación local. Todavía no están publicados.'}</span><button data-nav="settings">Preparar mi empresa ${icon('arrow')}</button></div>${page==='dashboard'?dashboard():page==='quotes'||page==='invoices'?documentsPage():page==='treasury'?workspaceTreasuryPage(state,{today:todayISO()}):page==='expenses'?expensesPage(state,viewState.expenses):page==='reports'?reportsPage(state,viewState.reports):page==='statements'?statementsPage(state,viewState.statements):page==='forecast'?planningPage(state,{today:todayISO(),page}):page==='scenarios'?distributionPage(state,{today:todayISO(),session:distributionSession}):page==='clients'?clientsPage():page==='projects'?salesProjectsPage(state,{dateLabel:formatDate}):page==='reminders'?remindersPage():page==='personal'?personalPage({profile:personalProfile,user,photoUrl:personalPhotoUrl,mode,loading:personalLoading,error:personalError,device:personalDevice,account:mode==='cloud'?accountMarkup():''}):settingsPage()}</main><footer class="app-footer"><span>Orquivia · Un poco menos de administración, un poco más de calma.</span><span>${mode==='cloud'?'Sesión privada · '+esc(user?.email||''):'Preparación en este ordenador'}</span></footer></div>`;
+  app.innerHTML=`<aside class="sidebar ${sidebarCollapsed?'is-collapsed':''}" id="primary-sidebar"><a class="brand" href="#" data-nav="dashboard" aria-label="Orquivia · Resumen"><img class="brand-full" src="${brandLogo}" alt="Orquivia"><img class="brand-mark" src="${markLogo}" alt=""></a><button class="icon-btn sidebar-toggle" data-action="sidebar-toggle" aria-controls="primary-sidebar" aria-expanded="${!sidebarCollapsed}" aria-label="${sidebarCollapsed?'Desplegar barra lateral':'Plegar barra lateral'}" title="${sidebarCollapsed?'Desplegar barra lateral':'Plegar barra lateral'}">${icon('chevron')}</button><button type="button" class="icon-btn mobile-menu-close" data-action="close-menu" aria-label="Ocultar menú">${icon('close')}</button><div class="workspace-label">TU ESPACIO DE TRABAJO</div><nav aria-label="Navegación principal">${workspaceNavigation(due.length)}</nav><div class="sidebar-bottom"><div class="profile"><button class="profile-main" data-nav="personal" aria-label="Mi espacio · ${esc(name)}" title="Mi espacio · ${esc(name)}">${avatarMarkup(name,personalPhotoUrl)}<span class="profile-copy"><strong>${esc(name)}</strong><small>${esc(normalizeOrquivia(state.company.name||'Orquivia'))}</small></span></button>${mode==='cloud'?`<button class="icon-btn" data-action="logout" aria-label="Cerrar sesión">${icon('logout')}</button>`:''}</div></div></aside><div class="shell ${sidebarCollapsed?'is-collapsed':''}"><header class="topbar"><div class="breadcrumb"><button class="icon-btn mobile-menu" data-action="menu" aria-controls="primary-sidebar" aria-expanded="false" aria-label="Abrir menú">${icon('menu')}</button><span>Mi empresa</span>${icon('chevron')}<strong>${labels[page]}</strong></div><div class="topbar-right"><span class="connection ${mode==='cloud'?'connected':''}"><i></i>${mode==='cloud'?'Conectado a Supabase':mode==='demo'?'Modo de prueba':'Preparación local'}</span><button class="notification-btn icon-btn" data-nav="reminders" aria-label="Ver ${due.length} recordatorios">${icon('bell')}${due.length?'<i></i>':''}</button><button class="topbar-profile" data-nav="personal" aria-label="Abrir mi espacio · ${esc(name)}" title="Mi espacio">${avatarMarkup(name,personalPhotoUrl,'small')}</button></div></header><main><div class="demo-strip ${mode==='cloud'?'hidden':''}">${icon('info')}<span>${mode==='demo'?'Datos de ejemplo.':'Datos reales en preparación local. Todavía no están publicados.'}</span><button data-nav="settings">Preparar mi empresa ${icon('arrow')}</button></div>${page==='dashboard'?dashboard():page==='quotes'||page==='invoices'?documentsPage():page==='treasury'?workspaceTreasuryPage(state,{today:todayISO()}):page==='bank'?workspaceBankPage(state,bankSession,{today:todayISO(),dateLabel:formatDate}):page==='expenses'?expensesPage(state,viewState.expenses):page==='reports'?reportsPage(state,viewState.reports):page==='statements'?statementsPage(state,viewState.statements):page==='forecast'?planningPage(state,{today:todayISO(),page}):page==='scenarios'?distributionPage(state,{today:todayISO(),session:distributionSession}):page==='clients'?clientsPage():page==='projects'?projectsPage():page==='reminders'?remindersPage():page==='personal'?personalPage({profile:personalProfile,user,photoUrl:personalPhotoUrl,mode,loading:personalLoading,error:personalError,device:personalDevice,account:mode==='cloud'?accountMarkup():''}):settingsPage()}</main><footer class="app-footer"><span>Orquivia · Un poco menos de administración, un poco más de calma.</span><span>${mode==='cloud'?'Sesión privada · '+esc(user?.email||''):'Preparación en este ordenador'}</span></footer></div>`;
   app.querySelector('.app-footer > span').append(` · v${appVersion}`);
   if(mailEnabled&&page==='personal'){const host=document.createElement('div');app.querySelector('main').append(host);mailFeature.mountSettings(host);}
+  const expenseForecast=initialExpenseForecast;initialExpenseForecast=null;
   bindApp();
   if(page==='treasury')bindWorkspaceTreasury(app,{getState:()=>state,today:todayISO(),openForecastRecord});
-  bindExpenses(app,expenseContext());bindReports(app,expenseContext());bindStatements(app,expenseContext());planningBindingCleanup=page==='scenarios'?bindDistribution(app,{getState:()=>state,commit,toast,today:todayISO(),session:distributionSession}):bindPlanning(app,{getState:()=>state,commit,toast,today:todayISO(),page,openForecastRecord});personalBindingCleanup=bindPersonal(app,personalContext());appControlsCleanup=enhanceControls(app);mountConflictNotice();mountOperationsEvidence();
+  if(page==='bank')bindWorkspaceBank(app,{getState:()=>state,commit,refresh:render,notify:toast,session:bankSession,openRecord:openForecastRecord,today:todayISO(),dateLabel:formatDate});
+  bindExpenses(app,expenseContext());bindReports(app,expenseContext());bindStatements(app,expenseContext());planningBindingCleanup=page==='scenarios'?bindDistribution(app,{getState:()=>state,commit,toast,today:todayISO(),session:distributionSession}):bindPlanning(app,{getState:()=>state,commit,toast,today:todayISO(),page,openForecastRecord,initialExpenseForecast:expenseForecast});personalBindingCleanup=bindPersonal(app,personalContext());appControlsCleanup=enhanceControls(app);mountConflictNotice();mountOperationsEvidence();
+}
+function projectsPage(){
+  const project=salesOrganization(state).projects.find(item=>item.id===viewState.projects?.id);
+  if(project)return salesProjectDetailPage(state,project,{dateLabel:formatDate,today:todayISO()});
+  return salesProjectsPage(state,{dateLabel:formatDate});
 }
 function heading(title,description='',action=''){return `<div class="page-heading"><div><h1>${title}</h1>${description?`<p>${description}</p>`:''}</div>${action}</div>`}
 const newButton=(kind='quote')=>`<button class="button primary" data-action="new" data-kind="${kind}">${icon('plus')}${kind==='invoice'?'Nueva factura':'Nuevo presupuesto'}</button>`;
@@ -312,7 +330,7 @@ function bindApp(){
     if(!publicConfigIsValid(candidate)){toast('Usa la URL de Supabase y una clave pública publishable o anon.',true);return}
     config=candidate;localStorage.setItem('orquivia.connection',JSON.stringify(config));connectBackend();lockPrivate();
   };
-  const restore=app.querySelector('#restore-input');if(restore)restore.onchange=async()=>{const file=restore.files[0];if(!file)return;try{if(file.size>10*1024*1024)throw new Error('La copia supera 10 MB.');const parsed=JSON.parse(await file.text());const incoming=validateState(parsed.state||parsed);confirmModal('Restaurar copia','Se sustituirán los datos de este espacio por los de la copia seleccionada. Descarga una copia actual antes de continuar.',async()=>{if(await commit(s=>{delete s.salesOrganization;Object.assign(s,incoming)},'Copia restaurada.'))closeModal()});}catch(e){toast(e.message,true)}};
+  const restore=app.querySelector('#restore-input');if(restore)restore.onchange=async()=>{const file=restore.files[0];if(!file)return;try{if(file.size>10*1024*1024)throw new Error('La copia supera 10 MB.');const parsed=JSON.parse(await file.text());const incoming=validateState(parsed.state||parsed);confirmModal('Restaurar copia','Se sustituirán los datos de este espacio por los de la copia seleccionada. Descarga una copia actual antes de continuar.',async()=>{if(await commit(s=>{delete s.salesOrganization;delete s.bankReconciliation;Object.assign(s,incoming)},'Copia restaurada.')){bankSession.movements=[];closeModal()}});}catch(e){toast(e.message,true)}};
 }
 function safePublicKey(key){return publicConfigIsValid({url:config.url,anonKey:key})}
 async function action(name,id,kind){const d=state.documents.find(x=>x.id===id);
@@ -322,9 +340,26 @@ async function action(name,id,kind){const d=state.documents.find(x=>x.id===id);
   if(name==='new')documentModal(null,kind||'quote');
   if(name==='view'&&d)detailModal(d);
   if(name==='new-client')clientModal();
+  if(name==='open-project'){
+    if(salesOrganization(state).projects.some(item=>item.id===id)){
+      navTo('projects',{projectId:id});
+      document.getElementById('sales-project-title')?.focus();
+    }
+  }
+  if(name==='link-project-records'){
+    const project=salesOrganization(state).projects.find(item=>item.id===id);
+    if(project)openProjectLinks(project);
+  }
+  if(name==='view-project-expense'){
+    const cost=(state.expenses||[]).find(item=>item.id===id);
+    if(cost)expenseModal(expenseContext(),cost);
+  }
   if(name==='new-project'||name==='edit-project'){
     const project=salesOrganization(state).projects.find(item=>item.id===id);
     if(name==='new-project'||project)openProjectEditor(projectContext(),project);
+  }
+  if(name==='new-project-forecast'||name==='edit-project-forecast'){
+    navTo('forecast',{expenseForecast:name==='edit-project-forecast'?{id}:{projectId:id}});return;
   }
   if(name==='new-project-quote'){
     const project=salesOrganization(state).projects.find(item=>item.id===id);
@@ -358,6 +393,15 @@ function disposeModalControls(){modalControlDisposers.splice(0).forEach(dispose=
 function registerModalCleanup(dispose){modalControlDisposers.push(dispose);return()=>{const index=modalControlDisposers.indexOf(dispose);if(index>=0)modalControlDisposers.splice(index,1)}}
 function enhanceModal(onCreateClient,onEditClient){modalControlDisposers.push(enhanceControls(modalRoot,{onCreateClient,onEditClient}))}
 function expenseContext(){return {getState:()=>state,getMode:()=>mode,getIdentity:()=>user?.id||mode,getBackend:()=>backend,operationScope,getViewState:section=>structuredClone(viewState[section]),setViewState,registerModalCleanup,modalRoot,logo:documentLogo,openModal,modalHeader,closeModal,confirmModal,commit,render,toast,validate:validateState,isBusy:()=>busy,isSaveBlocked:()=>Boolean(workspaceConflict),showEditConflict:mountConflictNotice,setBusy:value=>busy=value,enhance:()=>enhanceModal()}}
+function openProjectLinks(project){
+  openModal(modalHeader('Vincular registros',project.name)+projectRecordLinkForm(state,project.id,{dateLabel:formatDate}));
+  bindProjectRecordLinks(modalRoot.querySelector('#sales-project-link-form'),async selection=>{
+    if(await commit(next=>saveProjectRecordLinks(next,project.id,selection),'Vínculos guardados.')){
+      closeModal();
+      app.querySelector('[data-action="link-project-records"]')?.focus();
+    }
+  });
+}
 function projectContext(){
   return {getState:()=>state,modalRoot,openModal,modalHeader,closeModal,enhanceModal,toast,
     openNewClient:onSaved=>clientModal(null,{onSaved}),
@@ -425,6 +469,9 @@ function documentModal(doc,kind='quote',prepared=null,preparedOrganization=null)
   form.onsubmit=async e=>{
     e.preventDefault();sync();const submissionScope=operationScope(),issuing=e.submitter?.value==='issued',wasDraft=!doc||doc.status==='draft';
     const errors=validateDocument(editor);
+    if(doc?.kind==='invoice'&&doc.clientId!==editor.clientId&&salesOrganization(state).invoiceLinks?.some(link=>link.invoiceId===doc.id)){
+      errors.push('Desvincula la factura del proyecto antes de cambiar su cliente.');
+    }
     if(doc&&editor.kind!==doc.kind)errors.push('Conserva el tipo del documento. Usa Convertir en factura para crear su factura vinculada.');
     if(doc?.kind==='invoice'&&doc.status!=='draft'&&!issuing)errors.push('Una factura emitida debe conservar su estado.');
     if(issuing){const c=doc?.companySnapshot||state.company,cli=clientFor(editor);
@@ -467,10 +514,14 @@ function detailModal(d){const invoice=d.kind==='invoice', payments=state.payment
   modalRoot.querySelector('[name="quote-status"]')?.addEventListener('change',async e=>{const v=e.target.value;if(await commit(s=>s.documents.find(v=>v.id===d.id).status=v,'Estado actualizado.'))detailModal(state.documents.find(v=>v.id===d.id));else detailModal(d)});
   modalRoot.querySelector('#contract-check').onchange=async e=>{const checked=e.target.checked;if(await commit(s=>updateContract(s,d.id,checked),checked?'Contrato marcado como recibido.':'Contrato marcado como pendiente.'))detailModal(state.documents.find(v=>v.id===d.id));else detailModal(d)};
   enhanceModal();
-  modalRoot.querySelectorAll('[data-delete-payment]').forEach(b=>b.onclick=()=>confirmModal('Eliminar registro de cobro','Esta acción quitará el registro del portal y recalculará el saldo pendiente. No realiza movimientos bancarios.',async()=>{if(await commit(s=>s.payments=s.payments.filter(p=>p.id!==b.dataset.deletePayment),'Registro de cobro eliminado.'))detailModal(state.documents.find(v=>v.id===d.id))}));
-  modalRoot.querySelector('#delete-document')?.addEventListener('click',()=>{if(payments.length){toast('Esta factura tiene cobros registrados. Elimina los registros de cobro antes de quitarla.',true);return}if(state.documents.some(v=>v.quoteId===d.id)){toast('Este presupuesto tiene una factura vinculada. Conserva el documento para mantener su historial.',true);return}confirmModal('Eliminar '+d.number,'Se eliminará este documento de tu espacio. Esta acción no puede deshacerse.',async()=>{if(await commit(s=>{s.documents=s.documents.filter(v=>v.id!==d.id);setQuoteOrganization(s,d.id,null)},'Documento eliminado.'))closeModal()})});
+  modalRoot.querySelectorAll('[data-delete-payment]').forEach(b=>b.onclick=()=>confirmModal('Eliminar registro de cobro','Se quitará el registro y se recalculará el saldo pendiente. Si tiene un movimiento conciliado, quedará pendiente de asociar.',async()=>{if(await commit(s=>{s.payments=s.payments.filter(p=>p.id!==b.dataset.deletePayment);syncInvoicePaymentStatus(s,d.id)},'Registro de cobro eliminado.'))detailModal(state.documents.find(v=>v.id===d.id))}));
+  modalRoot.querySelector('#delete-document')?.addEventListener('click',()=>{if(payments.length){toast('Esta factura tiene cobros registrados. Elimina los registros de cobro antes de quitarla.',true);return}if(state.documents.some(v=>v.quoteId===d.id)){toast('Este presupuesto tiene una factura vinculada. Conserva el documento para mantener su historial.',true);return}confirmModal('Eliminar '+d.number,'Se eliminará este documento de tu espacio. Esta acción no puede deshacerse.',async()=>{if(await commit(s=>{s.documents=s.documents.filter(v=>v.id!==d.id);removeProjectRecordLink(s,d.kind,d.id)},'Documento eliminado.'))closeModal()})});
 }
-function paymentModal(d){const remaining=outstanding(d,state.payments);openModal(modalHeader('Registrar cobro',`${d.number} · Pendiente: ${money(remaining)}`)+`<form id="payment-form"><div class="form-grid">${field('Importe recibido (€)','amount',remaining,'number',`min="0.01" max="${remaining}" step="0.01" required`)}${field('Fecha del cobro','date',todayISO(),'date',`min="${d.date}" max="${todayISO()}" required`)}</div>${field('Referencia / nota','reference','','text','placeholder="Transferencia, anticipo, justificante…"')}<p class="field-hint">Confirma el importe recibido en tu cuenta antes de registrarlo. Puedes registrar cobros parciales.</p><div class="modal-actions"><button class="button secondary" type="button" data-close>Cancelar</button><button class="button primary">${icon('check')}Guardar cobro</button></div></form>`);enhanceModal();modalRoot.querySelector('#payment-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),amount=Math.round(Number(f.get('amount'))*100)/100;if(!Number.isFinite(amount)||amount<=0||amount>outstanding(d,state.payments)||f.get('date')>todayISO()||f.get('date')<d.date){toast('Revisa el importe y la fecha del cobro.',true);return}const p={id:crypto.randomUUID(),documentId:d.id,amount,date:f.get('date'),reference:f.get('reference')};if(await commit(s=>{s.payments.push(p);s.documents.find(v=>v.id===d.id).paymentReviewNeeded=false},'Cobro registrado.'))detailModal(state.documents.find(v=>v.id===d.id))}}
+function syncInvoicePaymentStatus(workspace,id){
+  const invoice=workspace.documents.find(row=>row.id===id);
+  if(invoice&&['paid','partial','overdue'].includes(invoice.status))invoice.status=status({...invoice,paymentReviewNeeded:false},workspace.payments);
+}
+function paymentModal(d){const remaining=outstanding(d,state.payments);openModal(modalHeader('Registrar cobro',`${d.number} · Pendiente: ${money(remaining)}`)+`<form id="payment-form"><div class="form-grid">${field('Importe recibido (€)','amount',remaining,'number',`min="0.01" max="${remaining}" step="0.01" required`)}${field('Fecha del cobro','date',todayISO(),'date',`min="${d.date}" max="${todayISO()}" required`)}</div>${field('Referencia / nota','reference','','text','placeholder="Transferencia, anticipo, justificante…"')}<p class="field-hint">Confirma el importe recibido en tu cuenta antes de registrarlo. Puedes registrar cobros parciales.</p><div class="modal-actions"><button class="button secondary" type="button" data-close>Cancelar</button><button class="button primary">${icon('check')}Guardar cobro</button></div></form>`);enhanceModal();modalRoot.querySelector('#payment-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),amount=Math.round(Number(f.get('amount'))*100)/100;if(!Number.isFinite(amount)||amount<=0||amount>outstanding(d,state.payments)||f.get('date')>todayISO()||f.get('date')<d.date){toast('Revisa el importe y la fecha del cobro.',true);return}const p={id:crypto.randomUUID(),documentId:d.id,amount,date:f.get('date'),reference:f.get('reference')};if(await commit(s=>{s.payments.push(p);s.documents.find(v=>v.id===d.id).paymentReviewNeeded=false;syncInvoicePaymentStatus(s,d.id)},'Cobro registrado.'))detailModal(state.documents.find(v=>v.id===d.id))}}
 function download(content,name,type){const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportCSV(){const cell=v=>{let text=String(v??'');if(/^[=+\-@\t\r]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"'};const kind=page==='invoices'?'invoice':'quote';const rows=[['Número','Tipo','Cliente','Emisión','Vencimiento','Base','IVA','Total','Cobrado','Pendiente','Estado de cobro / presupuesto','Estado de envío','Correo de facturación','Observaciones de IVA'],...state.documents.filter(d=>d.kind===kind).map(d=>{const t=documentAmounts(d);return[d.number,d.kind==='invoice'?'Factura':'Presupuesto',clientFor(d).name,d.date,d.dueDate,t.base,d.kind==='invoice'?t.vatAmount:'',t.total,d.kind==='invoice'&&!d.paymentReviewNeeded?paidAmount(d,state.payments):'',d.kind==='invoice'&&!d.paymentReviewNeeded?outstanding(d,state.payments):'',statusLabels[status(d,state.payments)],d.kind==='invoice'?invoiceDeliveryLabel(d):'',d.kind==='invoice'?(d.billingEmail||clientFor(d).billingEmail||clientFor(d).email||''):'',d.kind==='quote'?'IVA no incluido':'']})];download('\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),`orquivia-${page}-${todayISO()}.csv`,'text/csv;charset=utf-8')}
 function loginModal(){lockPrivate()}
