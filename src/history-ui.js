@@ -30,6 +30,7 @@ const fields = {
   sharePercent: 'Participación social', isShareholder: 'Socia legal', employerContributionRate: 'Cotización empresarial', retaPeriod: 'Período de cuota RETA', retaYear: 'Año de control RETA',
   operations: 'Operaciones simuladas', scenarioId: 'Escenario vinculado', taxRegion: 'Territorio fiscal', deductible: 'Gasto deducible',
   employeeSSRate: 'Cotización de la persona', employerSSRate: 'Cotización empresarial de la operación', withholdingRate: 'Retención prevista', taxTreatmentConfirmed: 'Tratamiento fiscal confirmado',
+  projectId: 'Proyecto', incomeCategoryId: 'Epígrafe de ingresos',
 };
 export function historyFieldLabel(name) { return fields[name] || 'Otros datos del registro'; }
 export function captureOperationScope({ getMode, getIdentity, getBackend, getGeneration }) {
@@ -228,6 +229,14 @@ export function compareWorkspaceEdits(base, draft, current, { documentId } = {})
       const source=key==='scenarios'?[...(draft.planning?.scenarios||[]),...(base.planning?.scenarios||[])]:[...(draft.planning?.settings.people||[]),...(base.planning?.settings.people||[])];
       const name=source.find(record=>record.id===id)?.name||(key==='scenarios'?'Escenario':'Persona');
       add('planning',`${prefix}:${id}`,originals.get(id),proposed.get(id),latest.get(id),`${key==='scenarios'?'Operaciones':'Perfil fiscal'} · ${name}`);
+    }
+  }
+  for (const [key, identity, label] of [['projects','id','Proyecto'],['incomeCategories','id','Epígrafe de ingresos'],['quoteLinks','quoteId','Clasificación del presupuesto']]) {
+    const records = state => new Map((state?.salesOrganization?.[key] || []).map(record => [record[identity], record]));
+    const before = records(base), proposed = records(draft), latest = records(current);
+    for (const id of new Set([...before.keys(), ...proposed.keys()])) {
+      const name = proposed.get(id)?.name || before.get(id)?.name || draft.documents?.find(record => record.id === id)?.number;
+      add('salesOrganization', `${key}:${id}`, before.get(id), proposed.get(id), latest.get(id), name ? `${label} · ${name}` : label);
     }
   }
   return rows;

@@ -2,7 +2,7 @@
 // this tab's sessionStorage and are scoped to an authenticated account.
 const ROUTES = Object.freeze({
   dashboard: 'resumen', quotes: 'presupuestos', invoices: 'facturas', expenses: 'gastos', forecast: 'prevision', scenarios: 'escenarios',
-  reports: 'informes', statements: 'estados-financieros', clients: 'clientes', reminders: 'recordatorios', settings: 'configuracion', personal: 'mi-espacio',
+  reports: 'informes', statements: 'estados-financieros', clients: 'clientes', projects: 'proyectos', reminders: 'recordatorios', settings: 'configuracion', personal: 'mi-espacio',
 });
 const DOCUMENT_FILTERS = Object.freeze({
   quotes: ['all', 'draft', 'ready', 'sent', 'accepted', 'rejected'],

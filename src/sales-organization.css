@@ -1,0 +1,32 @@
+.sales-projects { display: grid; gap: 12px; }
+.sales-project { min-width: 0; padding: 16px 19px; }
+.sales-project-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 18px; }
+.sales-project-header h2 { overflow-wrap: anywhere; }
+.sales-project-header p { color: #647669; font-size: 11px; margin-top: 3px; }
+.sales-project-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.sales-project-actions .button, .sales-project-quotes .button { min-height: 31px; padding: 5px 9px; }
+.sales-project-quotes { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11px; }
+.sales-project-quotes summary { width: fit-content; color: var(--green); cursor: pointer; font-weight: 600; }
+.sales-project-quotes p { margin-top: 8px; color: #647669; }
+.sales-project-quotes ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.sales-project-quotes li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--border); }
+.sales-project-quotes li > div { min-width: 0; }
+.sales-project-quotes li .button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.sales-project-quotes li small { display: block; margin-top: 4px; color: #647669; }
+.sales-project-quotes li strong { flex: none; font-variant-numeric: tabular-nums; }
+
+.sales-organization-fields { margin-block: 13px 15px; padding: 12px; border: 1px solid var(--border); border-radius: 7px; }
+.sales-organization-fields[hidden], .sales-new-category[hidden] { display: none; }
+.sales-organization-fields .form-grid { align-items: start; }
+.sales-category-field { min-width: 0; }
+.sales-category-field > .text-button { margin-top: 6px; white-space: normal; text-align: left; }
+.sales-new-category { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 9px; margin-top: 8px; }
+.sales-new-category > label { flex: 1 1 13rem; min-width: 0; }
+.sales-new-category > .button { min-height: 31px; padding: 5px 8px; }
+.sales-new-category > .text-button { min-height: 30px; }
+.sales-new-category > p { width: 100%; margin-top: 0; }
+
+@media (max-width: 680px) {
+  .sales-project { padding: 13px; }
+  .sales-organization-fields .form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

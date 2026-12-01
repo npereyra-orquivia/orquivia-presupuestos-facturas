@@ -58,3 +58,16 @@ fieldset{padding:0;margin:0;border:0;min-width:0}fieldset:disabled{opacity:.7}in
 .access-card .access-session-check p{margin:0;font-size:12px}
 @keyframes access-session-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.access-session-spinner{animation:none}}
+
+.page-heading h1 { font-size: 27px; font-weight: 680; letter-spacing: -.9px; }
+.modal-heading h2 { font-size: 17px; }
+.sidebar nav { overflow-x: hidden; scrollbar-width: thin; }
+.mobile-menu-close { display: none; }
+@media (max-width: 1150px) {
+  .page-heading h1 { font-size: 23px; }
+}
+@media (max-width: 680px) {
+  .modal-heading h2 { font-size: 15px; }
+  .sidebar:not(.mobile-open) { visibility: hidden; pointer-events: none; }
+  .sidebar.mobile-open .mobile-menu-close { display: inline-grid; position: absolute; inset: 12px 10px auto auto; }
+}
