@@ -335,7 +335,86 @@ try {
   await as('authenticated', editor);
   assert.deepEqual((await load()).state, offerBackup, 'Importing an older snapshot without offers preserves existing notes');
 
-  console.log('Project links, forecast allocations and supplier offers PostgreSQL checks passed.');
+  const beforeTagsUpgrade = await load();
+  await db.exec('reset role');
+  await migrate('202612010029_supplier_offer_tags.sql');
+  await as('authenticated', editor);
+  assert.deepEqual(await load(), beforeTagsUpgrade, 'Tags migration preserves existing untagged supplier offers');
+
+  const tagId = index => `e3500000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  const tags = [
+    { id: tagId(1), projectId: 'project', name: 'Felpudos' },
+    { id: tagId(2), projectId: 'project', name: 'Instalación' },
+    { id: tagId(3), projectId: 'different-project', name: 'Felpudos' },
+  ];
+  const withTags = structuredClone(beforeTagsUpgrade.state);
+  withTags.supplierOffers.tags = tags;
+  withTags.supplierOffers.offers[0].tagIds = [tags[0].id, tags[1].id];
+  withTags.supplierOffers.offers[1].tagIds = [tags[2].id];
+  latest = await save(withTags, beforeTagsUpgrade.version);
+  assert.deepEqual(latest.state, withTags, 'Offers may have multiple tags, and names may repeat across projects');
+
+  const invalidTags = [
+    state => state.supplierOffers.tags = null,
+    state => state.supplierOffers.tags[0].id = 'bad-id',
+    state => state.supplierOffers.tags[0].name = ' Felpudos',
+    state => state.supplierOffers.tags[0].name = 'a'.repeat(49),
+    state => state.supplierOffers.tags[0].name = '\u0301',
+    state => state.supplierOffers.tags[0].name = 'A\tB',
+    state => state.supplierOffers.tags[0].extra = false,
+    state => state.supplierOffers.tags[0].projectId = 'absent-project',
+    state => state.supplierOffers.tags[2].id = tags[0].id,
+    state => state.supplierOffers.tags[0].name = 'INSTALACION',
+    state => state.supplierOffers.tags.push(...Array.from({ length: 99 }, (_, i) =>
+      ({ id: tagId(i + 10), projectId: 'project', name: `Material ${i + 1}` }))),
+    state => state.supplierOffers.offers[0].tagIds = null,
+    state => state.supplierOffers.offers[0].tagIds = [tags[2].id],
+    state => state.supplierOffers.offers[0].tagIds.push(tags[0].id),
+    state => state.supplierOffers.offers[0].tagIds.push(tagId(99)),
+    state => state.supplierOffers.offers[0].tagIds = Array(21).fill(tags[0].id),
+    state => state.supplierOffers.offers[0].tagIds = [13],
+  ];
+  for (const change of invalidTags) {
+    const invalid = structuredClone(withTags);
+    change(invalid);
+    await deny(saveSql, [organization, invalid, latest.version], '22023');
+  }
+  assert.equal((await load()).version, latest.version, 'Rejected tags preserve the saved version');
+  await deny(saveSql, [organization, withTags, beforeTagsUpgrade.version], 'PT409');
+  await deny(importSql, [organization, withTags, latest.version], '42501');
+
+  const olderTagSave = structuredClone(latest.state);
+  delete olderTagSave.supplierOffers.tags;
+  for (const offer of olderTagSave.supplierOffers.offers) delete offer.tagIds;
+  olderTagSave.supplierOffers.offers[0].summary += '\nConfirmar medidas.';
+  latest = await save(olderTagSave, latest.version);
+  assert.deepEqual(latest.state.supplierOffers.tags, tags, 'Older saves preserve omitted tags');
+  assert.deepEqual(latest.state.supplierOffers.offers[0].tagIds, [tags[0].id, tags[1].id]);
+  assert.equal(latest.state.supplierOffers.offers[0].summary, olderTagSave.supplierOffers.offers[0].summary);
+  const tagsBackup = structuredClone(latest.state);
+
+  const clearTagsOnOffer = structuredClone(latest.state);
+  clearTagsOnOffer.supplierOffers.offers[0].tagIds = [];
+  latest = await save(clearTagsOnOffer, latest.version);
+  assert.deepEqual(latest.state.supplierOffers.offers[0].tagIds, [], 'An explicit empty array clears tags only on the edited offer');
+  assert.deepEqual(latest.state.supplierOffers.offers[1].tagIds, [tags[2].id]);
+  assert.deepEqual(latest.state.supplierOffers.tags, tags);
+
+  const tagsWithoutOffers = { ...latest.state, supplierOffers: { version: 1, offers: [], tags } };
+  latest = await save(tagsWithoutOffers, latest.version);
+  assert.deepEqual(latest.state, tagsWithoutOffers, 'A project can define tags before recording any offers');
+  await as('service_role');
+  await result(importSql, [organization, tagsBackup, latest.version]);
+  await as('authenticated', editor);
+  latest = await load();
+  assert.deepEqual(latest.state, tagsBackup, 'Restoring a tagged snapshot restores its assignments and preserves canonical records');
+
+  await as('service_role');
+  await result(importSql, [organization, olderTagSave, latest.version]);
+  await as('authenticated', editor);
+  assert.deepEqual((await load()).state, olderTagSave, 'A snapshot with untagged offers restores its explicit old sidecar without current tags');
+
+  console.log('Project links, forecast allocations, supplier offers and tags PostgreSQL checks passed.');
 } finally {
   await db.close();
 }

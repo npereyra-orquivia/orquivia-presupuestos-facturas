@@ -1,6 +1,6 @@
 import { escapeHTML as esc, money, todayISO } from './domain.js';
 import { icon } from './icons.js';
-import { projectSupplierOffers, supplierOfferForecast } from './project-supplier-offers.js';
+import { projectSupplierOffers, projectSupplierTags, supplierOfferForecast } from './project-supplier-offers.js';
 
 const fulfillmentLabels = {
   pickup: 'Recogida',
@@ -55,21 +55,50 @@ function offerRow(state, offer, dateLabel) {
   </li>`;
 }
 
+function offerList(state, offers, dateLabel) {
+  return `<div class="project-supplier-offer-columns project-supplier-offer-head" aria-hidden="true">
+    <span>Proveedor y contacto</span><span>Importe total</span><span>Entrega o recogida</span><span>Estado</span><span></span>
+  </div>
+  <ul class="project-supplier-offer-list">${offers.map(offer => offerRow(state, offer, dateLabel)).join('')}</ul>`;
+}
+
+function offerGroups(state, offers, tags, dateLabel) {
+  const groupedOffers = new Map(tags.map(tag => [tag.id, []]));
+  const untagged = [];
+  for (const offer of offers) {
+    const groups = (offer.tagIds || []).filter(id => groupedOffers.has(id));
+    if (!groups.length) untagged.push(offer);
+    for (const id of groups) groupedOffers.get(id).push(offer);
+  }
+  const groups = tags.map(tag => ({ name: tag.name, offers: groupedOffers.get(tag.id) }));
+  if (untagged.length) groups.push({ name: 'Sin etiqueta', offers: untagged });
+  const firstPopulated = groups.findIndex(group => group.offers.length);
+
+  return groups.map((group, index) => {
+    const count = group.offers.length;
+    return `<details class="project-supplier-offer-group"${index === firstPopulated ? ' open' : ''}>
+      <summary><span>${esc(group.name)}</span><small>${count} ${count === 1 ? 'oferta' : 'ofertas'}</small></summary>
+      ${count ? offerList(state, group.offers, dateLabel) : '<p class="project-supplier-offer-empty">Aún no hay ofertas con esta etiqueta.</p>'}
+    </details>`;
+  }).join('');
+}
+
 export function projectSupplierOffersMarkup(state, project, { dateLabel = defaultDateLabel } = {}) {
   const offers = projectSupplierOffers(state, project.id);
+  const tags = projectSupplierTags(state, project.id);
   return `<section class="card project-supplier-offers" aria-labelledby="project-supplier-offers-title">
     <div class="card-header">
       <h2 id="project-supplier-offers-title">Ofertas de proveedores</h2>
-      <button type="button" class="button secondary" data-action="new-supplier-offer" data-id="${esc(project.id)}">
-        ${icon('plus')}Añadir oferta
-      </button>
-    </div>
-    ${offers.length ? `
-      <div class="project-supplier-offer-columns project-supplier-offer-head" aria-hidden="true">
-        <span>Proveedor y contacto</span><span>Importe total</span><span>Entrega o recogida</span><span>Estado</span><span></span>
+      <div class="project-supplier-offer-header-actions">
+        <button type="button" class="button secondary" data-action="new-supplier-tag" data-id="${esc(project.id)}">Nueva etiqueta</button>
+        <button type="button" class="button secondary" data-action="new-supplier-offer" data-id="${esc(project.id)}">
+          ${icon('plus')}Añadir oferta
+        </button>
       </div>
-      <ul class="project-supplier-offer-list">${offers.map(offer => offerRow(state, offer, dateLabel)).join('')}</ul>
-    ` : '<p class="project-supplier-offer-empty">Guarda el contacto y lo acordado, aunque todavía estés esperando el precio.</p>'}
+    </div>
+    ${tags.length ? offerGroups(state, offers, tags, dateLabel)
+      : offers.length ? offerList(state, offers, dateLabel)
+      : '<p class="project-supplier-offer-empty">Guarda el contacto y lo acordado, aunque todavía estés esperando el precio.</p>'}
   </section>`;
 }
 
@@ -89,7 +118,21 @@ function notesInput(label, name, value, placeholder) {
   </label>`;
 }
 
-export function projectSupplierOfferForm(offer, { today = todayISO() } = {}) {
+function offerTagFields(tags, offer) {
+  const selected = new Set(offer?.tagIds || []);
+  return `<fieldset class="project-supplier-offer-tags">
+    <legend>Etiquetas</legend>
+    ${tags.length ? `<div class="project-supplier-offer-tag-options">
+      ${tags.map(tag => `<label class="project-supplier-offer-tag-option">
+        <input type="checkbox" name="tagIds" value="${esc(tag.id)}"${selected.has(tag.id) ? ' checked' : ''}>
+        <span>${esc(tag.name)}</span>
+      </label>`).join('')}
+    </div>` : ''}
+    ${input('Nueva etiqueta (opcional)', 'newTag', '', 'text', 'maxlength="48" placeholder="P. ej. Felpudos"')}
+  </fieldset>`;
+}
+
+export function projectSupplierOfferForm(offer, { today = todayISO(), tags = [] } = {}) {
   return `<form id="project-supplier-offer-form" class="project-supplier-offer-form">
     <div class="form-grid">
       ${input('Proveedor', 'supplier', offer?.supplier, 'text', 'required maxlength="160"')}
@@ -100,6 +143,7 @@ export function projectSupplierOfferForm(offer, { today = todayISO() } = {}) {
       ${select('Entrega o recogida', 'fulfillment', offer?.fulfillment || '', [['', 'Por acordar'], ...Object.entries(fulfillmentLabels)])}
       ${input('Fecha prevista de entrega o recogida (opcional)', 'expectedDate', offer?.expectedDate, 'date')}
     </div>
+    ${offerTagFields(tags, offer)}
     <div class="form-grid project-supplier-offer-notes-fields">
       ${notesInput('Lo que ofrece', 'summary', offer?.summary, 'Material, servicio, plazo o condiciones que te han dado')}
       ${notesInput('Lo que pide', 'requirements', offer?.requirements, 'Medidas, anticipo, documentación u otra información')}
@@ -107,6 +151,16 @@ export function projectSupplierOfferForm(offer, { today = todayISO() } = {}) {
     <div class="modal-actions">
       <button type="button" class="button secondary" data-close>Cancelar</button>
       <button type="submit" class="button primary">Guardar oferta</button>
+    </div>
+  </form>`;
+}
+
+export function projectSupplierTagForm() {
+  return `<form id="project-supplier-tag-form">
+    ${input('Nombre de la etiqueta', 'name', '', 'text', 'required maxlength="48" placeholder="P. ej. Felpudos"')}
+    <div class="modal-actions">
+      <button type="button" class="button secondary" data-close>Cancelar</button>
+      <button type="submit" class="button primary">Crear etiqueta</button>
     </div>
   </form>`;
 }
@@ -124,5 +178,7 @@ export function readProjectSupplierOfferForm(form) {
     status: read('status'),
     summary: read('summary'),
     requirements: read('requirements'),
+    tagIds: values.getAll('tagIds'),
+    newTag: read('newTag'),
   };
 }

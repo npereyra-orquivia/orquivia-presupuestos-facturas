@@ -3,7 +3,8 @@ import test from 'node:test';
 import { demoState, emptyState } from '../src/demo.js';
 import { defaultPlanning } from '../src/planning.js';
 import {
-  linkSupplierOfferForecast, projectSupplierOffers, saveProjectSupplierOffer, supplierOfferForecast, supplierOffersErrors,
+  linkSupplierOfferForecast, projectSupplierOffers, projectSupplierTags, saveProjectSupplierOffer, saveProjectSupplierTag,
+  supplierOfferForecast, supplierOffersErrors,
 } from '../src/project-supplier-offers.js';
 import { saveSalesProject, setForecastExpenseAllocation } from '../src/sales-organization.js';
 import { prepareRestore } from '../src/security.js';
@@ -118,4 +119,62 @@ test('portable copies retain multiline supplier notes and accept legacy workspac
   assert.deepEqual(projectSupplierOffers(copy, project.id), [offer]);
   copy.supplierOffers.offers[0].projectId = 'otro';
   assert.throws(() => prepareRestore(copy, context), /proyecto existente/);
+});
+
+test('stores reusable, distinct tags in each project and includes them in portable copies', () => {
+  const { state, felpudos, elaboration } = fixture();
+  const material = saveProjectSupplierTag(state, felpudos.id, ' Material ');
+  const transports = saveProjectSupplierTag(state, felpudos.id, 'Transpórte');
+  const lamps = saveProjectSupplierTag(state, felpudos.id, 'Lámparas');
+  const otherMaterial = saveProjectSupplierTag(state, elaboration.id, 'MATERIAL');
+  assert.notEqual(material.id, otherMaterial.id);
+  assert.deepEqual(state.supplierOffers.offers, []);
+  assert.deepEqual(projectSupplierTags(state, felpudos.id), [lamps, material, transports]);
+  assert.deepEqual(projectSupplierTags(state, elaboration.id), [otherMaterial]);
+  assert.throws(() => saveProjectSupplierTag(state, felpudos.id, ' transPorte '), /ese nombre/);
+  assert.throws(() => saveProjectSupplierTag(state, felpudos.id, ' '), /1 a 48/);
+  assert.throws(() => saveProjectSupplierTag(state, felpudos.id, 'x'.repeat(49)), /1 a 48/);
+  assert.throws(() => saveProjectSupplierTag(state, 'otro', 'Otros'), /no válida/);
+  const copy = prepareRestore(JSON.stringify({ version: 1, state }), context);
+  assert.deepEqual(copy.supplierOffers, state.supplierOffers);
+});
+
+test('can assign existing tags and create one inline without changing the saved forecast', () => {
+  const { state, felpudos } = fixture();
+  const material = saveProjectSupplierTag(state, felpudos.id, 'Material');
+  const offer = saveProjectSupplierOffer(state, felpudos.id, '', { ...values, tagIds: [material.id], newTag: 'Recogida' }, context);
+  const pickup = projectSupplierTags(state, felpudos.id).find(tag => tag.name === 'Recogida');
+  assert.deepEqual(offer.tagIds, [material.id, pickup.id]);
+  const forecast = {
+    id: 'presupuesto-previsto', label: 'Compra de felpudos', amountGross: 1250.50, kind: 'expense', treatment: 'operating',
+    vatRate: null, vatDeductible: false, recurrence: 'once', startDate: '2026-12-04',
+    endDate: null, active: true, linkedRecordIds: [],
+  };
+  state.planning = { ...defaultPlanning({ today }), items: [forecast] };
+  setForecastExpenseAllocation(state, forecast.id, { projectId: felpudos.id });
+  linkSupplierOfferForecast(state, offer.id, forecast.id);
+  const edited = saveProjectSupplierOffer(state, felpudos.id, offer.id, { ...values, newTag: ' recogída ' }, context);
+  assert.equal(edited.forecastId, forecast.id);
+  assert.deepEqual(edited.tagIds, [material.id, pickup.id]);
+  assert.equal(projectSupplierTags(state, felpudos.id).length, 2);
+  const cleared = saveProjectSupplierOffer(state, felpudos.id, offer.id, { ...values, tagIds: [] }, context);
+  assert.deepEqual(cleared.tagIds, []);
+  assert.equal(cleared.forecastId, forecast.id);
+  assert.equal(projectSupplierTags(state, felpudos.id).length, 2);
+});
+
+test('rejects duplicate and cross-project references and rolls back an invalid inline offer', () => {
+  const { state, felpudos, elaboration } = fixture();
+  const material = saveProjectSupplierTag(state, felpudos.id, 'Material');
+  const other = saveProjectSupplierTag(state, elaboration.id, 'Otro');
+  const before = structuredClone(state);
+  assert.throws(() => saveProjectSupplierOffer(state, felpudos.id, '', { ...values, tagIds: [material.id, material.id] }, context), /etiquetas/);
+  assert.throws(() => saveProjectSupplierOffer(state, felpudos.id, '', { ...values, tagIds: [other.id] }, context), /etiquetas/);
+  assert.throws(() => saveProjectSupplierOffer(state, felpudos.id, '', { ...values, supplier: '', newTag: 'Recogida' }, context), /proveedor/);
+  assert.deepEqual(state, before);
+  const offer = saveProjectSupplierOffer(state, felpudos.id, '', values, context);
+  assert.equal(Object.hasOwn(offer, 'tagIds'), false);
+  const invalid = { ...state, supplierOffers: { ...state.supplierOffers, offers: [{ ...offer, tagIds: [other.id] }] } };
+  assert.match(supplierOffersErrors(invalid, today)[0], /mismo proyecto/);
+  assert.throws(() => prepareRestore(invalid, context), /mismo proyecto/);
 });

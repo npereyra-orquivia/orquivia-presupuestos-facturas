@@ -57,8 +57,8 @@ import './workspace-operations-theme.css';
 import './sales-project-detail.css';
 import { salesProjectDetailPage } from './sales-project-detail.js';
 import { projectRecordLinkForm, bindProjectRecordLinks } from './sales-project-links-ui.js';
-import { saveProjectSupplierOffer, supplierOfferForecast } from './project-supplier-offers.js';
-import { projectSupplierOfferForm, readProjectSupplierOfferForm } from './project-supplier-offers-ui.js';
+import { projectSupplierTags, saveProjectSupplierOffer, saveProjectSupplierTag, supplierOfferForecast } from './project-supplier-offers.js';
+import { projectSupplierOfferForm, projectSupplierTagForm, readProjectSupplierOfferForm } from './project-supplier-offers-ui.js';
 import './project-supplier-offers-ui.css';
 import { workspaceBankPage, bindWorkspaceBank } from './workspace-bank-ui.js';
 import { pruneBankMatches } from './workspace-bank-state.js';
@@ -353,6 +353,11 @@ async function action(name,id,kind){const d=state.documents.find(x=>x.id===id);
     const project=salesOrganization(state).projects.find(item=>item.id===id);
     if(project)openProjectLinks(project);
   }
+  if(name==='new-supplier-tag'){
+    const project=salesOrganization(state).projects.find(row=>row.id===id);
+    if(project)openSupplierTag(project);
+    return;
+  }
   if(name==='new-supplier-offer'||name==='edit-supplier-offer'||name==='forecast-supplier-offer'){
     const offer=name==='new-supplier-offer'?null:state.supplierOffers?.offers.find(row=>row.id===id);
     if(name!=='new-supplier-offer'&&!offer)return;
@@ -418,7 +423,8 @@ function openProjectLinks(project){
 }
 function openSupplierOffer(project,offer){
   const today=todayISO();
-  openModal(modalHeader(offer?'Editar oferta de proveedor':'Nueva oferta de proveedor',project.name)+projectSupplierOfferForm(offer,{today}));
+  const tags=projectSupplierTags(state,project.id);
+  openModal(modalHeader(offer?'Editar oferta de proveedor':'Nueva oferta de proveedor',project.name)+projectSupplierOfferForm(offer,{today,tags}));
   const form=modalRoot.querySelector('#project-supplier-offer-form');
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -430,6 +436,18 @@ function openSupplierOffer(project,offer){
     }
   };
   enhanceModal();
+}
+function openSupplierTag(project){
+  openModal(modalHeader('Nueva etiqueta',project.name)+projectSupplierTagForm());
+  const form=modalRoot.querySelector('#project-supplier-tag-form');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const name=String(new FormData(form).get('name')||'');
+    if(await commit(next=>saveProjectSupplierTag(next,project.id,name),'Etiqueta creada.')){
+      closeModal();
+      app.querySelector('[data-action="new-supplier-tag"]')?.focus();
+    }
+  };
 }
 function projectContext(){
   return {getState:()=>state,modalRoot,openModal,modalHeader,closeModal,enhanceModal,toast,
