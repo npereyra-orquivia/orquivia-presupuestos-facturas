@@ -7,9 +7,9 @@ const legacyDirectory = 'pruebas-v1-1';
 // This address identifies the application, never a release. Versions live in Git tags.
 const appPath = '/orquivia-presupuestos-facturas/';
 const publicNames = new Set(['index.html', 'manifest.webmanifest', 'service-worker.js']);
-// These public information pages first appeared in 1.6. Validate them when
-// inspecting a previous build, but never restore them over the current pages.
+// Validate public documents in previous builds without restoring them.
 const previousPublicPages = new Set(['copias/index.html', 'copias/privacidad.html', 'copias/styles.css']);
+const previousPublicFiles = new Set(['plantilla-extracto.csv']);
 const publicAsset = name => /^orquivia-[A-Za-z0-9-]+\.(?:png|svg)$/.test(name);
 const inside = (parent, child) => {
   const relative = path.relative(parent, child);
@@ -125,7 +125,9 @@ async function legacyFiles(root, { allowPreviousPublicPages = false } = {}) {
       const stat = await fs.lstat(path.join(directory, entry.name));
       if (stat.isSymbolicLink()) throw new Error('El build legado contiene un enlace simbólico.');
       const previousPagesDirectory = allowPreviousPublicPages && relative === 'copias' && stat.isDirectory();
-      if (!prefix && !previousPagesDirectory && !['assets', 'pdfjs'].includes(entry.name) && !publicNames.has(entry.name) && !publicAsset(entry.name)) {
+      const previousDocument = allowPreviousPublicPages && stat.isFile() && previousPublicFiles.has(relative);
+      if (!prefix && !previousPagesDirectory && !previousDocument && !['assets', 'pdfjs'].includes(entry.name)
+        && !publicNames.has(entry.name) && !publicAsset(entry.name)) {
         throw new Error(`Archivo inesperado en el build legado: ${entry.name}`);
       }
       if (prefix === 'copias' && (!allowPreviousPublicPages || !previousPublicPages.has(relative) || !stat.isFile())) {

@@ -1,6 +1,6 @@
 {
   "name": "orquivia-presupuestos",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,7 +20,8 @@
     "chart.js": "4.6.2",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.1",
-    "pdfjs-dist": "^6.4.299"
+    "pdfjs-dist": "^6.4.299",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.9",
