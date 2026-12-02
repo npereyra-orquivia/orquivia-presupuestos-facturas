@@ -147,15 +147,18 @@ test('previous public assets survive a release without replacing the current ent
   assert.equal(await fs.readFile(path.join(f.root, 'assets', 'operational.js'), 'utf8'), "export const build = 'operational';");
 });
 
-test('previous 1.6 public copy information pages are validated but never replace current pages', async t => {
-  const f = await fixture(t), previous = path.join(f.temporary, 'previous-1.6');
+test('previous public documents are validated but never replace current downloads or information pages', async t => {
+  const f = await fixture(t), previous = path.join(f.temporary, 'previous-1.13');
   await fs.cp(f.legacy, previous, { recursive: true });
   for (const directory of [previous, f.root]) await fs.mkdir(path.join(directory, 'copias'));
   for (const name of ['index.html', 'privacidad.html', 'styles.css']) {
     await fs.writeFile(path.join(previous, 'copias', name), `previous public ${name}`);
     await fs.writeFile(path.join(f.root, 'copias', name), `current public ${name}`);
   }
+  await fs.writeFile(path.join(previous, 'plantilla-extracto.csv'), 'Fecha;Concepto;Importe');
+  await fs.writeFile(path.join(f.root, 'plantilla-extracto.csv'), 'Fecha;Concepto;Importe;Moneda');
   await prepareRelease({ dist: f.root, legacyDist: f.legacy, previousDists: [previous] });
+  assert.equal(await fs.readFile(path.join(f.root, 'plantilla-extracto.csv'), 'utf8'), 'Fecha;Concepto;Importe;Moneda');
   for (const name of ['index.html', 'privacidad.html', 'styles.css']) {
     assert.equal(await fs.readFile(path.join(f.root, 'copias', name), 'utf8'), `current public ${name}`);
   }
@@ -167,7 +170,7 @@ test('previous 1.6 public copy information pages are validated but never replace
 
 test('recognizing previous copy information pages does not allow private files or arbitrary public-looking paths', async t => {
   const f = await fixture(t);
-  for (const name of ['copias/secret.json', 'copias/secret.html', 'copias/private.pdf', 'copias/.env', 'copias/nested/index.html', 'other/index.html']) {
+  for (const name of ['copias/secret.json', 'copias/secret.html', 'copias/private.pdf', 'copias/.env', 'copias/nested/index.html', 'other/index.html', 'extracto-personal.csv']) {
     const previous = path.join(f.temporary, `previous-${name.replace(/[^a-z0-9]/gi, '-')}`);
     await fs.cp(f.legacy, previous, { recursive: true });
     await fs.mkdir(path.dirname(path.join(previous, name)), { recursive: true });
