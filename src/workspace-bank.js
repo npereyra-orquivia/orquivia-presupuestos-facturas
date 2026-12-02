@@ -13,6 +13,8 @@ export { bankMovements };
 export const MAX_BANK_STATEMENT_BYTES = 1024 * 1024;
 export const NEW_BANK_EXPENSE_TARGET = 'new-expense';
 const MAX_FILE_ROWS = 2000;
+const MAX_EXCEL_HEADER_ROWS = 50;
+const MAX_EXCEL_COLUMNS = 64;
 const MAX_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
 const HEADER_ALIASES = {
   date: ['fecha operacion', 'fecha de operacion', 'fecha movimiento', 'fecha de movimiento', 'fecha', 'date', 'booking date', 'transaction date', 'fecha valor'],
@@ -107,6 +109,7 @@ function readMovement({ date: dateInput, label: labelInput, amount: amountInput 
 }
 
 function statementRows(text) {
+  if (Array.isArray(text?.columns) && Array.isArray(text?.rows)) return text;
   if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_BANK_STATEMENT_BYTES) throw new Error('El extracto admite archivos de hasta 1 MB.');
   const source = text.trimStart();
   const declaration = source.match(/^sep=([;,\t])\r?\n/i);
@@ -129,8 +132,67 @@ function detectedMapping(columns) {
   return { ...mapping, dateOrder: 'dmy' };
 }
 
-export function bankImportColumns(text) {
-  const { columns } = statementRows(text);
+async function excelStatementRows(buffer, extension) {
+  const signature = new Uint8Array(buffer);
+  const expected = extension === 'xls' ? [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1] : [0x50, 0x4b, 0x03, 0x04];
+  if (!expected.every((byte, index) => signature[index] === byte)) {
+    throw new Error('El archivo no tiene un formato Excel válido.');
+  }
+  const { read, utils, SSF } = await import('xlsx');
+  const sheetRows = MAX_FILE_ROWS + MAX_EXCEL_HEADER_ROWS;
+  let workbook;
+  try {
+    workbook = read(buffer, {
+      sheets: 0, sheetRows, cellNF: true, cellFormula: false, cellHTML: false, cellText: false,
+    });
+  } catch {
+    throw new Error('No se pudo leer el Excel. Comprueba que se abre en Excel y que no está protegido con contraseña.');
+  }
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  if (!sheet?.['!ref']) throw new Error('La primera hoja del Excel está vacía.');
+  const range = utils.decode_range(sheet['!fullref'] || sheet['!ref']);
+  if (range.e.r >= sheetRows) throw new Error('El extracto admite hasta 2.000 movimientos.');
+  if (range.e.c - range.s.c >= MAX_EXCEL_COLUMNS) throw new Error('El Excel admite hasta 64 columnas.');
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
+  const rows = [];
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    const values = [];
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const cell = sheet[utils.encode_cell({ r, c })];
+      // Excel calendar dates have no time zone. Decode the serial directly.
+      const date = cell?.t === 'n' && cell.z && SSF.is_date(cell.z) && SSF.parse_date_code(cell.v, { date1904 });
+      values.push(date ? [date.y, date.m, date.d].map((part, index) => String(part).padStart(index === 0 ? 4 : 2, '0')).join('-')
+        : String(cell?.v ?? '').trim());
+    }
+    if (values.some(Boolean)) rows.push(values);
+  }
+  const candidates = rows.slice(0, MAX_EXCEL_HEADER_ROWS).map((columns, index) => ({
+    columns, index, mapping: detectedMapping(columns),
+  }));
+  const header = candidates.find(({ mapping }) =>
+    mapping.date >= 0 && mapping.label >= 0 && Math.max(mapping.amount, mapping.debit, mapping.credit) >= 0)
+    ?? candidates.find(({ columns }) => columns.filter(Boolean).length >= 2);
+  if (!header) throw new Error('No se encontró una fila de encabezados en el Excel.');
+  const movements = rows.slice(header.index + 1);
+  if (!movements.length) throw new Error('El extracto no contiene movimientos.');
+  if (movements.length > MAX_FILE_ROWS) throw new Error('El extracto admite hasta 2.000 movimientos.');
+  return { columns: header.columns, rows: movements };
+}
+
+export async function readBankStatementFile(file) {
+  if (file.size > MAX_BANK_STATEMENT_BYTES) throw new Error('El extracto supera 1 MB. Divide el archivo en extractos más pequeños.');
+  const extension = file.name.split('.').at(-1).toLowerCase();
+  if (!['csv', 'txt', 'xls', 'xlsx'].includes(extension) && file.type !== 'text/plain') {
+    throw new Error('Selecciona un extracto Excel (.xls o .xlsx) o CSV.');
+  }
+  const buffer = await file.arrayBuffer();
+  if (extension === 'xls' || extension === 'xlsx') return excelStatementRows(buffer, extension);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
+  catch { return new TextDecoder('windows-1252').decode(buffer); }
+}
+
+export function bankImportColumns(contents) {
+  const { columns } = statementRows(contents);
   return { columns, mapping: detectedMapping(columns) };
 }
 
@@ -144,8 +206,8 @@ function splitMovementAmount(row, { debit, credit }) {
   return outgoing > 0n ? -outgoing : outgoing + incoming;
 }
 
-function parseBankStatement(text, today, mapping) {
-  const { columns, rows } = statementRows(text);
+function parseBankStatement(contents, today, mapping) {
+  const { columns, rows } = statementRows(contents);
   const fields = { ...detectedMapping(columns), ...mapping };
   const signed = fields.amount !== -1;
   const selected = [fields.date, fields.label, ...(signed ? [fields.amount] : [fields.debit, fields.credit]), fields.currency];
@@ -173,15 +235,15 @@ function knownRows(session, persisted) {
   return [...new Map([...bankMovements(persisted), ...bankMovements(session)].map(row => [row.id, row])).values()];
 }
 
-export function importBankFile(session, text, { today = todayISO(), persisted, mapping } = {}) {
+export function importBankFile(session, contents, { today = todayISO(), persisted, mapping } = {}) {
   try {
-    const rows = parseBankStatement(text, today, mapping), known = knownRows(session, persisted);
+    const rows = parseBankStatement(contents, today, mapping), known = knownRows(session, persisted);
     const knownById = new Map(known.map(row => [row.id, movementKey(row)]));
     const occurrences = new Map(), incomingIds = new Set();
     const incoming = rows.map(row => {
       const key = movementKey(row), ordinal = (occurrences.get(key) || 0) + 1;
       const id = statementMovementId(key, ordinal);
-      if (incomingIds.has(id) || (knownById.has(id) && knownById.get(id) !== key)) throw new Error('No se pudo identificar un movimiento distinto en el CSV.');
+      if (incomingIds.has(id) || (knownById.has(id) && knownById.get(id) !== key)) throw new Error('No se pudo identificar un movimiento distinto en el extracto.');
       occurrences.set(key, ordinal);
       incomingIds.add(id);
       return { key, movement: { ...row, id, source: 'csv' } };

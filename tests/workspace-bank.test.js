@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { utils, write } from 'xlsx';
 import { status, validateWorkspace } from '../src/domain.js';
 import { cashSummary, expenseOutstanding } from '../src/expenses.js';
 import { forecastLedger } from '../src/forecast-ledger.js';
@@ -7,7 +8,8 @@ import { defaultPlanning } from '../src/planning.js';
 import { saveSalesProject, setForecastExpenseAllocation } from '../src/sales-organization.js';
 import { salesProjectRecords } from '../src/sales-project-records.js';
 import {
-  addManualBankMovement, applyBankMatch, bankImportColumns, bankMovements, bankTargets, importBankFile, NEW_BANK_EXPENSE_TARGET, targetMatchesBankMovement,
+  addManualBankMovement, applyBankMatch, bankImportColumns, bankMovements, bankTargets, importBankFile, NEW_BANK_EXPENSE_TARGET,
+  readBankStatementFile, targetMatchesBankMovement,
 } from '../src/workspace-bank.js';
 import { bankForecastActuals, bankReconciliationErrors, pruneBankMatches } from '../src/workspace-bank-state.js';
 
@@ -37,6 +39,48 @@ test('CSV import retains the multiplicity of identical rows and rejects invalid 
   const bad = importBankFile(first.session, 'Fecha,Concepto,Importe\n2026-11-01,Proveedor,-42\n2026-12-02,Otro,5', options);
   assert.match(bad.error, /fechas futuras/);
   assert.equal(bad.session, first.session);
+});
+
+function excelFile(rows, extension) {
+  const workbook = utils.book_new();
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet(rows), 'Movimientos');
+  return new File([write(workbook, { type: 'array', bookType: extension === 'xls' ? 'biff8' : 'xlsx' })], 'extracto.' + extension);
+}
+
+test('reads Caixa Excel headers, operation dates and signed amounts and reuses CSV transaction identities', async () => {
+  const rows = [
+    [],
+    ['Importes expresados en euros'],
+    ['Fecha', 'Fecha valor', 'Movimiento', 'Más datos', 'Importe', 'Saldo'],
+    [new Date(2026, 10, 20), new Date(2026, 10, 21), 'Felpudos', 'Detalle', 20, 200],
+    [],
+    ['21/11/2026', '22/11/2026', 'Material', '', -35.50, 164.50],
+    ['21/11/2026', '22/11/2026', 'Material', '', -35.50, 129],
+  ];
+  const expected = importBankFile(emptySession(), 'Fecha;Concepto;Importe\n20/11/2026;Felpudos;20\n21/11/2026;Material;-35,50\n21/11/2026;Material;-35,50', options);
+  const settled = applyBankMatch(state(), expected.session, expected.session.movements[0].id, 'invoice:invoice', options);
+  assert.ifError(settled.error);
+  for (const extension of ['xls', 'xlsx']) {
+    const contents = await readBankStatementFile(excelFile(rows, extension));
+    const { mapping } = bankImportColumns(contents);
+    assert.deepEqual([mapping.date, mapping.label, mapping.amount], [0, 2, 4]);
+    const first = importBankFile(emptySession(), contents, options);
+    assert.deepEqual(first, expected);
+    const repeat = importBankFile(emptySession(), contents, { ...options, persisted: first.session });
+    assert.deepEqual([repeat.added, repeat.duplicates, repeat.rejected], [0, 3, 0]);
+    const afterMatch = importBankFile(emptySession(), contents, { ...options, persisted: settled.state.bankReconciliation });
+    assert.equal(afterMatch.duplicates, 1);
+    assert.deepEqual(afterMatch.session.movements, first.session.movements.slice(1));
+  }
+});
+
+test('rejects invalid Excel files and sheets with more rows than can be imported', async () => {
+  await assert.rejects(readBankStatementFile(new File(['Fecha;Concepto;Importe'], 'fake.xls')), /formato Excel válido/);
+  const headers = ['Fecha', 'Concepto', 'Importe'];
+  const rows = Array.from({ length: 2051 }, () => ['20/11/2026', 'Concepto de prueba', -10]);
+  for (const extension of ['xls', 'xlsx']) {
+    await assert.rejects(readBankStatementFile(excelFile([headers, ...rows], extension)), /2.000 movimientos/);
+  }
 });
 
 test('independent uploads cannot replay the same bank row after another session reconciles it', () => {

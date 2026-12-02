@@ -3,8 +3,8 @@ import { expenseCategories } from './expense-allocation.js';
 import { icon } from './icons.js';
 import { salesOrganization } from './sales-organization.js';
 import {
-  addManualBankMovement, applyBankMatch, bankImportColumns, bankMovements, bankTargets, importBankFile, MAX_BANK_STATEMENT_BYTES,
-  NEW_BANK_EXPENSE_TARGET, targetMatchesBankMovement,
+  addManualBankMovement, applyBankMatch, bankImportColumns, bankMovements, bankTargets, importBankFile,
+  NEW_BANK_EXPENSE_TARGET, readBankStatementFile, targetMatchesBankMovement,
 } from './workspace-bank.js';
 
 const targetNames = {
@@ -54,12 +54,13 @@ export function workspaceBankPage(state, bankSession, { today = todayISO(), date
   return `<div class="workspace-bank" data-workspace-bank data-bank-today="${esc(today)}">
     <div class="page-heading workspace-bank-heading"><div><h1>Conciliación bancaria</h1><p>Vincula los cobros y pagos del banco con tus facturas y gastos.</p></div><button type="button" class="button secondary" data-nav="treasury">Ver tesorería ${icon('arrow')}</button></div>
     <section class="card workspace-bank-import" aria-labelledby="workspace-bank-import-title">
-      <div class="card-header"><div><h2 id="workspace-bank-import-title">Añadir movimientos</h2><p>Sube un CSV y revisa cómo se leen sus columnas antes de guardar.</p></div>
-        <a class="button secondary" href="./plantilla-extracto.csv" download>${icon('download')} Descargar plantilla</a></div>
-      <form class="workspace-bank-form" data-bank-import><label class="field"><span>Extracto bancario (CSV)</span><input type="file" name="statement" accept=".csv,text/csv,text/plain" required></label>
-        <button type="submit" class="button primary">${icon('upload')} Revisar CSV</button></form>
+      <div class="card-header"><div><h2 id="workspace-bank-import-title">Añadir movimientos</h2><p>Selecciona un extracto y revisa sus movimientos antes de guardar.</p></div>
+        <a class="button secondary" href="./plantilla-extracto.csv" download>${icon('download')} Plantilla CSV</a></div>
+      <form class="workspace-bank-form" data-bank-import><label class="field"><span>Extracto bancario (.xls, .xlsx, .csv)</span><input type="file" name="statement" accept=".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" required></label>
+        <button type="submit" class="button primary">${icon('upload')} Revisar extracto</button></form>
       <details class="workspace-bank-manual workspace-bank-format"><summary>Formato del extracto</summary>
-        <p>Usa los encabezados <strong>Fecha, Concepto e Importe</strong>. Pon las entradas en positivo y las salidas en negativo. También puedes asignar columnas separadas para cargos y abonos. La moneda es EUR.</p>
+        <p>Puedes usar el Excel de CaixaBank tal como lo descargas. La revisión lee los movimientos de la primera hoja.</p>
+        <p>Si preparas un CSV, usa los encabezados <strong>Fecha, Concepto e Importe</strong>. Pon las entradas en positivo y las salidas en negativo. También puedes asignar columnas separadas para cargos y abonos. La moneda es EUR.</p>
         <pre>Fecha;Concepto;Importe;Moneda
 2026-01-15;Cobro de cliente;1250,00;EUR
 2026-01-16;Pago de proveedor;-35,50;EUR</pre>
@@ -228,14 +229,12 @@ export function bindWorkspaceBank(root, { getState, commit, refresh, notify, ses
     const form = event.target;
     const file = form.elements.statement.files[0];
     if (!file) return;
-    if (file.size > MAX_BANK_STATEMENT_BYTES) return notify('El CSV supera 1 MB. Divide el extracto en archivos más pequeños.', true);
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      const buffer = await file.arrayBuffer();
+      const contents = await readBankStatementFile(file);
       if (!host.isConnected) return;
-      try { importContents = new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
-      catch { importContents = new TextDecoder('windows-1252').decode(buffer); }
+      importContents = contents;
       importDialog.innerHTML = importReviewForm(file.name, bankImportColumns(importContents));
       updateImportReview();
       importDialog.showModal();
